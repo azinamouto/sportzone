@@ -12,6 +12,15 @@ const DATA_FILE = path.join(DATA_DIR, 'booking_requests.json');
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
 
+function paymentConflict(error: any) {
+  if (error?.code === '23503' && String(error.message).includes('payments')) {
+    throw Object.assign(new Error('Bookings with payment history cannot be deleted.'), { code: 'PAYMENT_CONFLICT' });
+  }
+  if (error?.code === 'P0001' && /payment|checkout/i.test(error.message || '')) {
+    throw Object.assign(new Error('Resolve the payment first: cancel unpaid checkout or refund a paid transaction before changing this booking.'), { code: 'PAYMENT_CONFLICT' });
+  }
+}
+
 export let supabaseClient: SupabaseClient | null = null;
 if (supabaseUrl && supabaseKey) {
   try {
@@ -24,6 +33,9 @@ if (supabaseUrl && supabaseKey) {
 
 // Ensure local persistence data file exists
 function ensureLocalStore(): BookingRequest[] {
+  if (process.env.PAYMENTS_ENABLED === 'true') {
+    throw new Error('Payments require Supabase. Local booking fallback is disabled to keep financial records consistent.');
+  }
   if (process.env.VERCEL) {
     throw new Error('Booking storage unavailable. Configure Supabase and run supabase-schema.sql.');
   }
@@ -202,7 +214,7 @@ export const StorageService = {
 
         if (!error && data) {
           // Also sync to local store for offline redundancy
-          if (process.env.VERCEL) return data as BookingRequest;
+          if (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true') return data as BookingRequest;
           const local = ensureLocalStore();
           writeLocalStore([data as BookingRequest, ...local]);
           return data as BookingRequest;
@@ -235,10 +247,11 @@ export const StorageService = {
           .maybeSingle();
 
         if (!error && !data) return null;
+        if (error) paymentConflict(error);
         // A payment preference must stay in the same store as its inquiry.
         if (error && updates.payment_method !== undefined) throw error;
         if (!error && data) {
-          if (process.env.VERCEL) return data as BookingRequest;
+          if (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true') return data as BookingRequest;
           const local = ensureLocalStore();
           const idx = local.findIndex(item => item.id === id);
           if (idx !== -1) {
@@ -249,7 +262,7 @@ export const StorageService = {
         }
       } catch (err) {
         console.warn('[Sports Zone] Supabase update error:', err);
-        if (updates.payment_method !== undefined) throw err;
+        if (updates.payment_method !== undefined || (err as any)?.code === 'PAYMENT_CONFLICT') throw err;
       }
     }
 
@@ -274,14 +287,17 @@ export const StorageService = {
           .delete()
           .eq('id', id);
 
+        if (error) paymentConflict(error);
+
         if (!error) {
-          if (process.env.VERCEL) return true;
+          if (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true') return true;
           const local = ensureLocalStore();
           writeLocalStore(local.filter(item => item.id !== id));
           return true;
         }
       } catch (err) {
         console.warn('[Sports Zone] Supabase delete error:', err);
+        if ((err as any)?.code === 'PAYMENT_CONFLICT') throw err;
       }
     }
 

@@ -95,3 +95,8 @@ For local use, set `ADMIN_USERS` in `.env` and restart the server. For Vercel,
 set the same variable in the deployment environment and redeploy. Never prefix
 it with `VITE_` or commit passwords. No database migration is needed. These are
 application logins, separate from Supabase Authentication users.
+
+## Payment checkout
+
+See [PAYMENTS.md](./PAYMENTS.md) for PayMongo test-mode setup, the Supabase migration,
+webhook configuration, booking pricing rules, recovery, and the sandbox acceptance checklist.

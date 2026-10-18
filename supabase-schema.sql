@@ -1,5 +1,6 @@
 -- Sports Zone: Supabase Schema for Booking Requests & Customer Inquiries
 -- Run this script in your Supabase SQL Editor (https://supabase.com/dashboard)
+-- Then run migrations/20261018_checkout.sql to enable payment storage and RPCs.
 
 create table if not exists public.booking_requests (
   id text primary key,

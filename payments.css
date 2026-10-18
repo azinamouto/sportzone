@@ -1,0 +1,76 @@
+/* Checkout and payment management share the existing site palette and type. */
+:root { --payment-on-accent: #211835; }
+[data-theme="light"] { --payment-on-accent: #fff; }
+.checkout-page { min-height: 100vh; background: var(--bg); }
+.payment-skip { position: absolute; top: -100px; left: 1rem; z-index: 100; background: var(--bg); padding: 1rem; }
+.payment-skip:focus { top: 0; }
+.checkout-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 1.5rem; padding-bottom: 1.5rem; }
+.checkout-brand { display: flex; align-items: center; gap: .7rem; font-weight: 750; letter-spacing: .04em; }
+.checkout-brand img { object-fit: contain; width: 42px; flex-shrink: 0; }
+.checkout-header #theme-toggle { min-height: 40px; padding: .5rem .8rem; font-size: .8rem; }
+.checkout-header { position: static; border: 0; border-radius: 0; box-shadow: none; background: transparent; backdrop-filter: none; }
+.checkout-header #back-receipt { font-size: .88rem; text-decoration: underline; text-underline-offset: .25em; }
+.checkout-main { max-width: 1060px; padding-top: 3rem; padding-bottom: 4rem; }
+.checkout-heading { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+.checkout-heading h1 { font-size: clamp(2rem,4vw,3.2rem); letter-spacing: -.045em; margin: 0; }
+#checkout-mode { font-size: .8rem; color: var(--muted); }
+#checkout-message { margin: 1rem 0 2.5rem; max-width: 65ch; }
+.checkout-layout { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(2rem,6vw,5rem); align-items: start; }
+.checkout-layout h2 { font-size: 1rem; margin: 0 0 1.5rem; }
+.checkout-summary h3 { font-size: 1.7rem; margin: 0 0 .5rem; }
+.checkout-summary > p { color: var(--muted); margin-bottom: 1.5rem; }
+.payment-details { display: grid; grid-template-columns: minmax(90px, .8fr) minmax(0,1.5fr); gap: .9rem 1rem; margin: 1.5rem 0; font-size: .9rem; }
+.payment-details dt { color: var(--muted); }
+.payment-details dd { margin: 0; overflow-wrap: anywhere; }
+.checkout-total { border-top: 1px solid var(--line); padding-top: 1.4rem; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.checkout-total small { font-size: .7rem; color: var(--muted); }
+.checkout-total strong { font-size: 2rem; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.payment-muted { color: var(--muted); font-size: .8rem; line-height: 1.5; }
+#checkout-methods { border: 0; padding: 0; margin: 0 0 1.5rem; display: grid; gap: .65rem; }
+#checkout-methods legend { font-size: .85rem; margin-bottom: 1rem; color: var(--muted); }
+.checkout-choice { display: flex; align-items: center; gap: .85rem; padding: 1rem 1.1rem; border: 1px solid var(--muted); border-radius: 10px; cursor: pointer; background: var(--field); }
+.checkout-choice:has(input:checked) { border-color: var(--purple); outline: 1px solid var(--purple); }
+.checkout-choice input { width: 1.15rem; height: 1.15rem; accent-color: var(--purple); flex-shrink: 0; }
+.checkout-choice strong,.checkout-choice small { display: block; }
+.checkout-choice strong { font-size: .95rem; font-weight: 600; }
+.checkout-choice small { color: var(--muted); font-size: .8rem; margin-top: .25rem; }
+#checkout-submit { width: 100%; }
+.payment-actions { display: flex; gap: .65rem; flex-wrap: wrap; margin-top: 1rem; }
+.payment-actions .btn { font-size: .85rem; min-height: 44px; }
+#payment-result h3 { font-size: 1.55rem; margin: 0 0 .75rem; }
+#payment-result p { color: var(--muted); line-height: 1.6; }
+#payment-feedback { margin-top: 1rem; line-height: 1.5; font-size: .9rem; }
+.checkout-footer { padding-top: 1.5rem; padding-bottom: 2rem; color: var(--muted); font-size: .8rem; }
+.checkout-page [hidden], .payment-admin [hidden] { display: none !important; }
+.checkout-page :focus-visible,.payment-admin :focus-visible { outline: 2px solid var(--purple); outline-offset: 4px; }
+.checkout-page .btn,.payment-admin .btn { background: var(--purple); color: var(--payment-on-accent); box-shadow: none; transition: transform .15s ease, opacity .15s ease; }
+.checkout-page .btn-secondary,.payment-admin .btn-secondary { background: var(--field); color: var(--text); border-color: var(--muted); }
+.checkout-page .btn:active,.payment-admin .btn:active { transform: translateY(1px); }
+.checkout-page button:disabled,.payment-admin button:disabled { opacity: .5; cursor: wait; }
+.payment-admin { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(--line); }
+.payment-admin-heading { display: flex; gap: 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
+.payment-admin-heading h2 { margin: 0; font-size: 1.3rem; }
+.payment-admin-tools { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.payment-admin-tools select { max-width: 180px; }
+.payment-table-scroll { overflow-x: auto; }
+.payment-table { width: 100%; border-collapse: collapse; font-size: .8rem; text-align: left; }
+.payment-table th { color: var(--muted); font-weight: 500; padding: .8rem; white-space: nowrap; }
+.payment-table td { padding: .85rem .8rem; vertical-align: top; border-top: 1px solid var(--line); }
+.payment-table small { display: block; color: var(--muted); margin-top: .3rem; }
+.payment-table .payment-reference { max-width: 190px; overflow-wrap: anywhere; font-size: .7rem; }
+.payment-table button { display: block; margin-bottom: .4rem; min-height: 36px; white-space: nowrap; }
+.payment-table .money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.payment-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; margin-top: 1rem; }
+.payment-admin h3 { font-size: 1rem; margin-top: 2rem; }
+@media (max-width: 720px) {
+  .checkout-layout { grid-template-columns: 1fr; gap: 2.5rem; }
+  .checkout-main { padding-top: 1.5rem; }
+  .checkout-header { align-items: flex-start; }
+  .checkout-brand { font-size: .85rem; }
+  .checkout-brand img { width: 32px; height: 32px; }
+  .checkout-header #back-receipt { font-size: .75rem; max-width: 100px; text-align: right; }
+  .payment-admin-tools { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .checkout-page *, .payment-admin * { transition: none !important; animation: none !important; }
+}

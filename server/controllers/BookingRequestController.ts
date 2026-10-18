@@ -215,6 +215,7 @@ export class BookingRequestController {
         data: updated,
       });
     } catch (error: any) {
+      if (error?.code === 'PAYMENT_CONFLICT') return res.status(409).json({ success: false, message: error.message });
       console.error('[BookingRequestController.update] error:', error);
       return res.status(500).json({
         success: false,
@@ -244,6 +245,7 @@ export class BookingRequestController {
         message: 'Booking request deleted successfully',
       });
     } catch (error: any) {
+      if (error?.code === 'PAYMENT_CONFLICT') return res.status(409).json({ success: false, message: error.message });
       console.error('[BookingRequestController.destroy] error:', error);
       return res.status(500).json({
         success: false,

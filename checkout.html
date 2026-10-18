@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Checkout | Sports Zone</title>
+    <link rel="icon" type="image/png" href="/assets/logo.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/theme.css" />
+    <link rel="stylesheet" href="/payments.css" />
+    <script type="module" src="/theme.js"></script>
+  </head>
+  <body class="checkout-page">
+    <a class="payment-skip" href="#checkout-main">Skip to checkout</a>
+    <header class="checkout-header container">
+      <a class="checkout-brand" href="/"><img src="/assets/logo.png" alt="" width="42" height="42" /> SPORTSZONE</a>
+      <a id="back-receipt" href="/#contact">Back to inquiry</a>
+      <button type="button" id="theme-toggle" class="btn btn-secondary">Theme</button>
+    </header>
+    <main class="checkout-main container" id="checkout-main">
+      <div class="checkout-heading"><h1>Review &amp; pay</h1><span id="checkout-mode" hidden>Test mode</span></div>
+      <p id="checkout-message" role="status" aria-live="polite">Loading your booking…</p>
+      <button type="button" class="btn btn-secondary" id="checkout-retry" hidden>Try again</button>
+      <div class="checkout-layout" id="checkout-content" hidden>
+        <section class="checkout-summary" aria-labelledby="booking-heading">
+          <h2 id="booking-heading">Your booking</h2>
+          <h3 id="checkout-service"></h3>
+          <p id="checkout-slot"></p>
+          <dl id="checkout-details" class="payment-details"></dl>
+          <div class="checkout-total"><span>Total <small>PHP</small></span><strong id="checkout-total"></strong></div>
+          <p class="payment-muted" id="checkout-price-note">One court booking. No additional checkout fee.</p>
+        </section>
+        <section class="checkout-payment" aria-labelledby="payment-heading">
+          <h2 id="payment-heading">Payment</h2>
+          <div id="payment-result" hidden tabindex="-1">
+            <h3 id="payment-result-title"></h3>
+            <p id="payment-result-text"></p>
+            <dl class="payment-details" id="payment-result-details"></dl>
+          </div>
+          <form id="checkout-form">
+            <fieldset id="checkout-methods">
+              <legend>Choose a payment method</legend>
+              <label class="checkout-choice"><input type="radio" name="method" value="gcash" required /><span><strong>GCash</strong><small>Pay with your wallet</small></span></label>
+              <label class="checkout-choice"><input type="radio" name="method" value="maya" /><span><strong>Maya</strong><small>Pay with your wallet</small></span></label>
+              <label class="checkout-choice"><input type="radio" name="method" value="card" /><span><strong>Credit / debit card</strong><small>Visa or Mastercard</small></span></label>
+              <label class="checkout-choice"><input type="radio" name="method" value="cash" /><span><strong>Pay at venue</strong><small>Cash payment on arrival</small></span></label>
+            </fieldset>
+            <button type="submit" class="btn" id="checkout-submit">Proceed to Payment</button>
+            <p class="payment-muted" id="checkout-method-note">Online payments open securely on PayMongo.</p>
+          </form>
+          <div class="payment-actions">
+            <a class="btn" id="checkout-resume" hidden rel="noreferrer">Continue payment</a>
+            <button class="btn btn-secondary" id="checkout-refresh" type="button">Refresh status</button>
+            <button class="btn btn-secondary" id="checkout-cancel" type="button" hidden>Cancel payment</button>
+          </div>
+          <p id="payment-feedback" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+      <noscript>Enable JavaScript to review your booking and proceed to payment.</noscript>
+    </main>
+    <footer class="checkout-footer container">Sports Zone · Court bookings</footer>
+    <script type="module" src="/checkout.js"></script>
+  </body>
+</html>

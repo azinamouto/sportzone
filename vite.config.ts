@@ -16,6 +16,7 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           dashboard: path.resolve(__dirname, 'dashboard.html'),
+          checkout: path.resolve(__dirname, 'checkout.html'),
         },
       },
     },

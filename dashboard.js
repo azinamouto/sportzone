@@ -2,6 +2,7 @@
 // Refined, compact SaaS layout with unclipped floating actions and responsive mobile cards
 
 import { paymentMethodLabel } from './payment-methods.js';
+import { createPaymentManager } from './dashboard-payments.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const loginView = document.getElementById('login-view');
@@ -87,6 +88,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let activeDetailRequest = null;
 
   let allRequests = [];
+  const paymentManager = createPaymentManager(dashboardView, getAuthHeaders);
 
   function getToken() {
     return localStorage.getItem('sz_admin_token') || '';
@@ -109,6 +111,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isAuthenticated) {
       loginView.style.display = 'none';
       dashboardView.style.display = 'block';
+      paymentManager.load();
       authNavItems.forEach(el => el.style.display = el.classList.contains('nav-cta-item') ? 'block' : 'inline-flex');
       if (userLabel && user?.email) {
         userLabel.innerHTML = `<span>👤</span> ${escapeHtml(user.email)}`;
@@ -116,6 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
       loginView.style.display = 'flex';
       dashboardView.style.display = 'none';
+      paymentManager.clear();
       authNavItems.forEach(el => el.style.display = 'none');
       closeFloatingMenu();
     }

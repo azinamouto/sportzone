@@ -74,6 +74,11 @@ export function createReceiptTracker() {
       button.setAttribute('aria-pressed', String(item.id === activeId));
     });
     if (!receipt) return;
+    const checkout = document.getElementById('receipt-checkout');
+    if (checkout) {
+      checkout.hidden = false;
+      checkout.href = `/checkout.html#receipt=${encodeURIComponent(receipt.id)}.${receipt.token}`;
+    }
     const signature = JSON.stringify([receipt, errors.get(receipt.id)]);
     if (signature === contentSignature) return;
     contentSignature = signature;
