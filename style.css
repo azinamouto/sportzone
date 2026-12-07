@@ -33,6 +33,7 @@ footer{border-top:1px solid var(--line);background:var(--field);padding-top:60px
 .receipt-status[data-status="pending"] { color: var(--receipt-pending); }
 .receipt-status[data-status="confirmed"], .receipt-status[data-status="completed"] { color: var(--receipt-success); }
 .receipt-status[data-status="rejected"] { color: var(--receipt-danger); }
+.receipt-status[data-status="cancelled"] { color: var(--receipt-danger); }
 #receipt-content > p { font-size: 13px; margin-top: 8px; color: var(--muted); }
 #receipt-content dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px 16px; margin: 24px 0; font-size: 13px; }
 #receipt-content dt { color: var(--muted); }

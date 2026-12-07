@@ -1,4 +1,4 @@
-export type BookingStatus = 'pending' | 'confirmed' | 'rejected' | 'completed';
+export type BookingStatus = 'pending' | 'confirmed' | 'rejected' | 'completed' | 'cancelled';
 export type PaymentMethod = 'cash' | 'card' | 'gcash' | 'other';
 
 export interface BookingRequest {

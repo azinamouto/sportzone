@@ -168,7 +168,7 @@ export class BookingRequestController {
       return res.json({ success: true, data: {
         id, sport, date, time, duration, status, court_assigned, created_at, updated_at,
         payment_method: payment_method || null,
-        decline_reason: status === 'rejected' ? request.decline_reason || 'The venue could not accommodate the requested booking.' : null,
+        decline_reason: ['rejected', 'cancelled'].includes(status) ? request.decline_reason || (status === 'cancelled' ? 'The booking was cancelled.' : 'The venue could not accommodate the requested booking.') : null,
       } });
     } catch {
       return res.status(503).json({ success: false, message: 'Status unavailable. Please try again.' });
@@ -180,11 +180,11 @@ export class BookingRequestController {
     try {
       const request = await findPrivateReceipt(req);
       if (!request) return res.status(404).json({ success: false, message: 'Receipt not found.' });
-      if (request.status === 'completed' || request.status === 'rejected') {
+      if (request.status === 'completed' || request.status === 'rejected' || request.status === 'cancelled') {
         return res.status(409).json({ success: false, message: 'This inquiry is already closed.' });
       }
       const updated = await BookingRequestModel.update(request.id, {
-        status: 'rejected', decline_reason: 'Cancelled by customer.',
+        status: 'cancelled', decline_reason: 'Cancelled by customer.',
       });
       if (!updated) return res.status(404).json({ success: false, message: 'Receipt not found.' });
       return res.json({ success: true, data: { id: updated.id, status: updated.status, decline_reason: updated.decline_reason } });
@@ -204,7 +204,7 @@ export class BookingRequestController {
       if (typeof method !== 'string' || !Object.hasOwn(PAYMENT_METHODS, method)) {
         return res.status(422).json({ success: false, message: 'Choose Cash, Card, GCash, or Other.' });
       }
-      if (request.status === 'completed' || request.status === 'rejected') {
+      if (request.status === 'completed' || request.status === 'rejected' || request.status === 'cancelled') {
         return res.status(409).json({ success: false, message: 'Payment preferences are closed for this inquiry.' });
       }
       const updated = await BookingRequestModel.update(request.id, { payment_method: method as PaymentMethod });
@@ -252,28 +252,48 @@ export class BookingRequestController {
    * Update booking status, assigned court, or admin notes
    */
   static async update(req: Request, res: Response) {
+    let current: Awaited<ReturnType<typeof BookingRequestModel.find>> = null;
     try {
       const { id } = req.params;
       const { status, admin_notes, court_assigned, decline_reason } = req.body;
 
-      const validStatuses: BookingStatus[] = ['pending', 'confirmed', 'rejected', 'completed'];
-      if (status && !validStatuses.includes(status)) {
+      const validStatuses: BookingStatus[] = ['pending', 'confirmed', 'rejected', 'completed', 'cancelled'];
+      if (status !== undefined && (typeof status !== 'string' || !validStatuses.includes(status as BookingStatus))) {
         return res.status(422).json({
           success: false,
           errors: { status: [`Status must be one of: ${validStatuses.join(', ')}`] },
         });
       }
 
+      current = await BookingRequestModel.find(id);
+      if (!current) return res.status(404).json({ success: false, message: 'Booking record not found.' });
+
       const updates: UpdateBookingDTO = {};
-      if (status) updates.status = status;
-      if (admin_notes !== undefined) updates.admin_notes = admin_notes;
-      if (court_assigned !== undefined) updates.court_assigned = court_assigned;
+      if (status !== undefined) updates.status = status as BookingStatus;
+      if (admin_notes !== undefined) {
+        if (typeof admin_notes !== 'string' || admin_notes.length > 5000)
+          return res.status(422).json({ success: false, message: 'Admin notes must be text up to 5,000 characters.' });
+        updates.admin_notes = admin_notes.trim();
+      }
+      if (court_assigned !== undefined) {
+        if (typeof court_assigned !== 'string' || court_assigned.length > 120)
+          return res.status(422).json({ success: false, message: 'Assigned court must be text up to 120 characters.' });
+        const assignedCourt = court_assigned.trim();
+        const expectedCourt = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].includes(current.sport)
+          ? `Main ${current.sport} Court` : '';
+        if (assignedCourt && assignedCourt !== expectedCourt)
+          return res.status(422).json({ success: false, message: expectedCourt ? `Assigned court must be ${expectedCourt}.` : 'This inquiry has no court to assign.' });
+        updates.court_assigned = assignedCourt;
+      }
       if (decline_reason !== undefined && (typeof decline_reason !== 'string' || decline_reason.trim().length > 500)) {
         return res.status(422).json({ success: false, errors: { decline_reason: ['The customer-facing reason must be 500 characters or fewer.'] } });
       }
       if (status === 'rejected') updates.decline_reason = typeof decline_reason === 'string' && decline_reason.trim()
         ? decline_reason.trim() : 'The venue could not accommodate the requested booking.';
-      else if (status) updates.decline_reason = '';
+      else if (status === 'cancelled') updates.decline_reason = typeof decline_reason === 'string' && decline_reason.trim()
+        ? decline_reason.trim() : 'The booking was cancelled by the venue.';
+
+      if (!Object.keys(updates).length) return res.status(422).json({ success: false, message: 'Choose a status, court, or note to update.' });
 
       const updated = await BookingRequestModel.update(id, updates);
 
@@ -291,11 +311,28 @@ export class BookingRequestController {
       });
     } catch (error: any) {
       if (error?.code === 'PAYMENT_CONFLICT') return res.status(409).json({ success: false, message: error.message });
-      if (error?.code === 'COURT_CONFLICT' || (error?.code === 'P0001' && /Court is already reserved/i.test(error.message || ''))) return res.status(409).json({ success: false, conflict: true, message: 'Court is already reserved for this time.' });
+      if (error?.code === 'COURT_CONFLICT' || (error?.code === 'P0001' && /Court is already reserved/i.test(error.message || ''))) {
+        let nextAvailable = null;
+        if (current?.date && current.time) {
+          try { nextAvailable = await findNextBookingSlot(current.sport, current.date, current.time, Number(current.duration)); }
+          catch (availabilityError) { console.error('[BookingRequestController.update] next-slot lookup failed:', availabilityError); }
+        }
+        return res.status(409).json({ success: false, conflict: true, message: 'This court is already reserved for the selected time.', next_available: nextAvailable });
+      }
+      if (error?.code === '42501' || error?.status === 401 || error?.status === 403)
+        return res.status(403).json({ success: false, message: 'You do not have permission to update this booking.' });
+      if (error?.code === '42703' || error?.code === 'PGRST204')
+        return res.status(503).json({ success: false, message: 'The booking database schema is missing a required field. Apply the latest SportZone migration, then try again.' });
+      if (/SUPABASE_SERVICE_ROLE_KEY|service role key/i.test(error?.message || ''))
+        return res.status(503).json({ success: false, message: 'The server is missing its Supabase service role key. Contact the site administrator.' });
+      if (error?.code === '23514')
+        return res.status(422).json({ success: false, message: 'The booking status or schedule is not valid.' });
+      if (error?.code === 'P0001' && /opening hours|date and time/i.test(error.message || ''))
+        return res.status(422).json({ success: false, message: 'This booking needs a valid date and time within opening hours before it can be approved.' });
       console.error('[BookingRequestController.update] error:', error);
       return res.status(500).json({
         success: false,
-        message: 'Failed to update booking request',
+        message: 'Database update failed. Please try again.',
       });
     }
   }
@@ -361,6 +398,19 @@ function nextFreeSlot(bookings: Array<{ time?: string; duration: number }>, afte
   while (start + duration * 60 <= closing) {
     if (!conflicts(start)) return { time: `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`, duration };
     start += 30;
+  }
+  return null;
+}
+
+async function findNextBookingSlot(sport: string, date: string, after: string, duration: number) {
+  const firstDay = new Date(`${date}T00:00:00Z`);
+  const lastDate = new Date(firstDay.getTime() + 90 * 86400000).toISOString().slice(0, 10);
+  const schedule = await BookingRequestModel.availabilityRange(date, lastDate);
+  for (let offset = 0; offset <= 90; offset++) {
+    const candidateDate = new Date(firstDay.getTime() + offset * 86400000).toISOString().slice(0, 10);
+    const reserved = schedule.filter(booking => booking.sport === sport && booking.date === candidateDate);
+    const slot = nextFreeSlot(reserved, offset === 0 ? after : '05:30', duration, candidateDate);
+    if (slot) return { date: candidateDate, ...slot };
   }
   return null;
 }

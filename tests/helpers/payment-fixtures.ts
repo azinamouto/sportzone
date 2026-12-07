@@ -14,6 +14,7 @@ export class SqlTestStore extends PaymentStore {
     await this.pg.exec('create role anon; create role authenticated; create role service_role;');
     await this.pg.exec(await readFile(new URL('../../supabase-schema.sql', import.meta.url), 'utf8'));
     await this.pg.exec(await readFile(new URL('../../migrations/20261018_checkout.sql', import.meta.url), 'utf8'));
+    await this.pg.exec(await readFile(new URL('../../migrations/20261208_admin_booking_updates.sql', import.meta.url), 'utf8'));
   }
   async one(sql: string, args: any[] = []) {
     const r = await this.pg.query<any>(sql, args);

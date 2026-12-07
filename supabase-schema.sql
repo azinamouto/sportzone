@@ -12,7 +12,7 @@ create table if not exists public.booking_requests (
   time text,
   duration numeric default 1,
   message text,
-  status text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected', 'completed')),
+  status text not null default 'pending' check (status in ('pending', 'confirmed', 'rejected', 'completed', 'cancelled')),
   admin_notes text default '',
   court_assigned text default '',
   estimated_price numeric default 0,
@@ -26,6 +26,9 @@ alter table public.booking_requests add column if not exists tracking_token_hash
 alter table public.booking_requests add column if not exists payment_method text
   check (payment_method in ('cash', 'card', 'gcash', 'other'));
 alter table public.booking_requests add column if not exists decline_reason text not null default '';
+alter table public.booking_requests drop constraint if exists booking_requests_status_check;
+alter table public.booking_requests add constraint booking_requests_status_check
+  check (status in ('pending', 'confirmed', 'rejected', 'completed', 'cancelled'));
 
 alter table public.booking_requests enable row level security;
 

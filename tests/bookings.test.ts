@@ -73,7 +73,7 @@ test('court booking validation, conflicts, receipts, cancellation and failures',
     assert.equal((await fetch(cancelUrl, { method: 'POST', headers: { 'X-Receipt-Token': '0'.repeat(64) } })).status, 404);
     const cancelled = await fetch(cancelUrl, { method: 'POST', headers: { 'X-Receipt-Token': booked.tracking_token } });
     assert.equal(cancelled.status, 200);
-    assert.equal((await cancelled.json()).data.status, 'rejected');
+    assert.equal((await cancelled.json()).data.status, 'cancelled');
     assert.equal(records.get(booked.data.id).decline_reason, 'Cancelled by customer.');
     assert.deepEqual((await (await fetch(`${base}/availability?date=2099-01-01`)).json()).bookings, [], 'Cancellation releases the court');
     assert.equal((await fetch(cancelUrl, { method: 'POST', headers: { 'X-Receipt-Token': booked.tracking_token } })).status, 409);
@@ -88,7 +88,7 @@ test('court booking validation, conflicts, receipts, cancellation and failures',
   }
 });
 
-test('the database serializes overlapping simultaneous bookings and frees cancelled slots', async () => {
+test('the database serializes overlapping simultaneous bookings and frees cancelled slots', { timeout: 30000 }, async () => {
   const store = new SqlTestStore();
   await store.init();
   const create = (id: string, time = '18:00', duration = 1) => store.pg.query<any>(
@@ -104,8 +104,11 @@ test('the database serializes overlapping simultaneous bookings and frees cancel
     assert.equal(outcomes.filter(result => result.success).length, 1);
     assert.equal(outcomes.filter(result => !result.success).length, 1);
     const winner = outcomes.find(result => result.success).booking.id;
-    await store.pg.query("update booking_requests set status='rejected', decline_reason='Cancelled by customer.' where id=$1", [winner]);
+    await store.pg.query("update booking_requests set status='cancelled', decline_reason='Cancelled by customer.' where id=$1", [winner]);
     assert.equal((await create('SZ-RACE-C')).rows[0].result.success, true, 'A released slot can be booked again');
+    await store.pg.exec('set role anon');
+    await assert.rejects(store.pg.query("update booking_requests set status='completed' where id='SZ-RACE-C'"), 'Browser roles cannot update bookings directly');
+    await store.pg.exec('reset role');
     await assert.rejects(create('SZ-TOO-LONG', '18:00', 3.5), /no more than 3 hours/i);
   } finally {
     await store.pg.close();

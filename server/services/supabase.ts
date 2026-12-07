@@ -10,7 +10,7 @@ const DATA_DIR = path.resolve(__dirname, '../../data');
 const DATA_FILE = path.join(DATA_DIR, 'booking_requests.json');
 
 const supabaseUrl = process.env.SUPABASE_URL || '';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY || '';
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
 function paymentConflict(error: any) {
   if (error?.code === '23503' && String(error.message).includes('payments')) {
@@ -30,10 +30,15 @@ if (supabaseUrl && supabaseKey) {
   } catch (err) {
     console.warn('[Sports Zone] Failed to initialize Supabase client:', err);
   }
+} else if (supabaseUrl) {
+  console.error('[Sports Zone] SUPABASE_URL is set but SUPABASE_SERVICE_ROLE_KEY is missing; database operations will fail closed.');
 }
 
 // Ensure local persistence data file exists
 function ensureLocalStore(): BookingRequest[] {
+  if (supabaseUrl && !supabaseClient) {
+    throw new Error('Supabase is configured without a valid server service role key. Set SUPABASE_SERVICE_ROLE_KEY.');
+  }
   if (process.env.PAYMENTS_ENABLED === 'true') {
     throw new Error('Payments require Supabase. Local booking fallback is disabled to keep financial records consistent.');
   }

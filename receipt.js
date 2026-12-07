@@ -13,12 +13,13 @@ export function createReceiptTracker() {
   const copy = document.getElementById('receipt-copy');
   const cancel = document.getElementById('receipt-cancel');
   const key = 'sportszone_receipts';
-  const labels = { pending: 'Pending', confirmed: 'Confirmed', rejected: 'Declined', completed: 'Completed' };
+  const labels = { pending: 'Pending', confirmed: 'Confirmed', rejected: 'Declined', completed: 'Completed', cancelled: 'Cancelled' };
   const messages = {
     pending: 'Waiting for the team to confirm your request.',
     confirmed: 'Your court booking has been automatically approved.',
     rejected: 'Your request was declined. Contact us for another slot.',
     completed: 'Your booking is complete.',
+    cancelled: 'This booking was cancelled and the court is available again.',
   };
   let receipts = [];
   let activeId;

@@ -61,7 +61,7 @@ Validation: `bun run build`, `bun run lint`, and `bun run test`.
 ## Customer inquiry receipts
 
 Successful inquiries now show a minimal receipt with pending, confirmed, declined,
-or completed status. The receipt refreshes every 15 seconds while the page is visible
+completed, or cancelled status. The receipt refreshes every 15 seconds while the page is visible
 and checks again when the customer returns. Status changes are announced on the page;
 this does not send SMS, email, or background push notifications.
 Customers can copy their private tracking link to reopen the receipt on another device.
@@ -75,10 +75,12 @@ shows confirmed and completed reservations only. Existing inquiries remain acces
 to admins. The public receipt endpoint requires the private token and excludes contact
 information, customer messages, and internal admin notes.
 
-For the customer cancellation and decline reason fields, run
-`migrations/20261207_decline_reason.sql` before deploying, or rerun the updated
-`supabase-schema.sql` in the SQL Editor. The schema also enforces the venue's posted
-weekday and weekend opening hours for new scheduled bookings.
+For an existing Supabase deployment, run `migrations/20261208_admin_booking_updates.sql`
+after the checkout migration. It adds the customer-facing decline reason field,
+allows the `cancelled` booking status, and keeps payment-protected bookings guarded.
+Rerun `supabase-schema.sql` to refresh court schedule validation and opening-hour
+constraints. Server writes require `SUPABASE_SERVICE_ROLE_KEY`; the browser never
+uses a Supabase key, and admin API routes still require a valid Sports Zone session.
 
 ## Preferred payment method
 

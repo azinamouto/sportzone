@@ -56,6 +56,7 @@ function render(data) {
     ['Customer', b.name], ['Contact', b.phone], ['Email', b.email || 'Not provided']]);
   $('checkout-message').textContent = b.status === 'pending'
     ? 'Your inquiry is submitted. Payment opens after the venue confirms your booking.'
+    : b.status === 'cancelled' ? 'This booking was cancelled. Contact the venue if you need help.'
     : b.status === 'rejected' ? 'This booking was declined. Contact the venue about any existing payment.'
     : data.amount === null ? 'Contact the venue for a quote for this inquiry.'
     : 'Review your booking and customer details before paying.';

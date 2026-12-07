@@ -76,6 +76,7 @@ export class BookingRequestModel {
     const confirmed = all.filter(r => r.status === 'confirmed').length;
     const completed = all.filter(r => r.status === 'completed').length;
     const rejected = all.filter(r => r.status === 'rejected').length;
+    const cancelled = all.filter(r => r.status === 'cancelled').length;
 
     const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
     const todayCount = all.filter(r => r.date === todayStr).length;
@@ -92,6 +93,7 @@ export class BookingRequestModel {
       confirmed,
       completed,
       rejected,
+      cancelled,
       todayCount,
       bySport,
       isSupabaseActive: StorageService.isSupabaseConfigured(),

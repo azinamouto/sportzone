@@ -139,16 +139,16 @@ test('private receipts follow admin decisions without exposing customer or admin
     const login = await fetch(`${base}/auth/login`, { method: 'POST', headers: jsonHeaders,
       body: JSON.stringify({ email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD }) });
     const admin = await login.json();
-    for (const status of ['confirmed', 'rejected', 'completed', 'pending']) {
+    for (const status of ['confirmed', 'rejected', 'completed', 'pending', 'cancelled']) {
       const updated = await fetch(`${base}/requests/${data.id}`, {
         method: 'PATCH', headers: { ...jsonHeaders, Authorization: `Bearer ${admin.token}` },
-        body: JSON.stringify({ status, court_assigned: 'Court 1', admin_notes: 'Still private', decline_reason: status === 'rejected' ? 'The requested hour is unavailable.' : undefined }),
+        body: JSON.stringify({ status, court_assigned: '', admin_notes: 'Still private', decline_reason: ['rejected', 'cancelled'].includes(status) ? 'The requested hour is unavailable.' : undefined }),
       });
       assert.equal(updated.status, 200);
       const current = (await (await fetch(url, { headers })).json()).data;
       assert.equal(current.status, status);
-      assert.equal(current.court_assigned, 'Court 1');
-      if (status === 'rejected') assert.equal(current.decline_reason, 'The requested hour is unavailable.');
+      assert.equal(current.court_assigned, '');
+      if (['rejected', 'cancelled'].includes(status)) assert.equal(current.decline_reason, 'The requested hour is unavailable.');
       else assert.equal(current.decline_reason, null);
       assert.equal(current.admin_notes, undefined);
     }

@@ -114,6 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const tabCountConfirmed = document.getElementById('tab-count-confirmed');
   const tabCountCompleted = document.getElementById('tab-count-completed');
   const tabCountRejected = document.getElementById('tab-count-rejected');
+  const tabCountCancelled = document.getElementById('tab-count-cancelled');
 
   // New Request Modal
   const newModal = document.getElementById('new-request-modal');
@@ -310,6 +311,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tabCountConfirmed.textContent = d.confirmed || 0;
         tabCountCompleted.textContent = d.completed || 0;
         tabCountRejected.textContent = d.rejected || 0;
+        tabCountCancelled.textContent = d.cancelled || 0;
 
         if (d.isSupabaseActive) {
           storageBadge.className = 'storage-status-tag active';
@@ -640,7 +642,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <button class="btn btn-secondary btn-sm" data-action="view" data-id="${req.id}" type="button">
               View Details
             </button>
-            ${status !== 'confirmed' ? `
+            ${status === 'pending' ? `
               <button class="btn btn-sm" data-action="quick-confirm" data-id="${req.id}" style="background:#10b981; color:white;" type="button">
                 ✓ Confirm
               </button>
@@ -667,9 +669,16 @@ document.addEventListener('DOMContentLoaded', () => {
     button.classList.add('active');
 
     // Update menu option states based on request status
+    menuOptAssign.style.display = 'flex';
     menuOptConfirm.style.display = req.status === 'confirmed' ? 'none' : 'flex';
     menuOptComplete.style.display = req.status === 'completed' ? 'none' : 'flex';
     menuOptReject.style.display = req.status === 'rejected' ? 'none' : 'flex';
+    if (req.status === 'cancelled') {
+      menuOptConfirm.style.display = 'none';
+      menuOptComplete.style.display = 'none';
+      menuOptReject.style.display = 'none';
+      menuOptAssign.style.display = 'none';
+    }
 
     // Calculate fixed viewport position
     const rect = button.getBoundingClientRect();
@@ -774,9 +783,9 @@ document.addEventListener('DOMContentLoaded', () => {
     detailCourt.textContent = req.court_assigned ? `📍 Court Allocated: ${req.court_assigned}` : '📍 Court: Not yet assigned';
     detailNotes.textContent = req.admin_notes ? `📝 Staff Note: ${req.admin_notes}` : '📝 Staff Note: None';
 
-    detailBtnConfirm.style.display = req.status === 'confirmed' ? 'none' : 'inline-flex';
-    detailBtnReject.style.display = req.status === 'rejected' ? 'none' : 'inline-flex';
-    detailBtnComplete.style.display = req.status === 'completed' ? 'none' : 'inline-flex';
+    detailBtnConfirm.style.display = ['confirmed', 'cancelled'].includes(req.status) ? 'none' : 'inline-flex';
+    detailBtnReject.style.display = ['rejected', 'cancelled'].includes(req.status) ? 'none' : 'inline-flex';
+    detailBtnComplete.style.display = ['completed', 'cancelled'].includes(req.status) ? 'none' : 'inline-flex';
 
     detailModal.classList.add('open');
   }
@@ -785,7 +794,16 @@ document.addEventListener('DOMContentLoaded', () => {
     activeAssignRequest = req;
     assignReqId.value = req.id;
     assignStatus.value = req.status;
-    assignCourt.value = req.court_assigned || '';
+    const expectedCourt = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].includes(req.sport) ? `Main ${req.sport} Court` : '';
+    assignCourt.replaceChildren(new Option('No court assigned', ''));
+    if (expectedCourt) {
+      assignCourt.add(new Option(expectedCourt, expectedCourt));
+      if (req.court_assigned && req.court_assigned !== expectedCourt) {
+        assignCourt.add(new Option(`Replace invalid assignment (${req.court_assigned})`, req.court_assigned));
+      }
+    }
+    assignCourt.disabled = !expectedCourt;
+    assignCourt.value = req.court_assigned === expectedCourt ? expectedCourt : '';
     assignNotes.value = req.admin_notes || '';
     assignTitle.textContent = `Court Assignment · ${req.id}`;
     assignModal.classList.add('open');
@@ -904,11 +922,14 @@ document.addEventListener('DOMContentLoaded', () => {
       court_assigned: assignCourt.value.trim(),
       admin_notes: assignNotes.value.trim(),
     };
-    if (payload.status === 'rejected') {
-      const reason = prompt('Decline reason shown to the customer:', activeAssignRequest?.decline_reason || 'The requested schedule is unavailable.');
+    if (['rejected', 'cancelled'].includes(payload.status)) {
+      const fallbackReason = payload.status === 'cancelled' ? 'The booking was cancelled by the venue.' : 'The requested schedule is unavailable.';
+      const reason = prompt('Customer-facing status reason:', activeAssignRequest?.decline_reason || fallbackReason);
       if (reason === null) return;
       payload.decline_reason = reason.trim();
     }
+    const submitButton = assignForm.querySelector('button[type="submit"]');
+    submitButton.disabled = true;
 
     try {
       const res = await fetch(`/api/requests/${id}`, {
@@ -917,14 +938,28 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify(payload),
       });
       const json = await res.json();
+      if (res.status === 401) {
+        alert('Your admin session has expired. Sign in again to update this booking.');
+        setToken('');
+        updateView(false);
+        return;
+      }
       if (json.success) {
         assignModal.classList.remove('open');
         await Promise.all([loadRequests(), loadStats(), refreshCourtAvailability()]);
       } else {
-        alert(json.message || 'Update failed');
+        let message = json.message || 'Database update failed. Please try again.';
+        if (json.next_available) {
+          const next = json.next_available;
+          message += ` Next available: ${next.date} at ${next.time} for ${next.duration} hour${next.duration === 1 ? '' : 's'}.`;
+        }
+        alert(message);
       }
-    } catch {
-      alert('Error updating court assignment');
+    } catch (error) {
+      console.error('Admin booking update failed:', error);
+      alert('Could not reach the booking service. Check your connection and try again.');
+    } finally {
+      submitButton.disabled = false;
     }
   });
 

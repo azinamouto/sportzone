@@ -157,7 +157,7 @@ begin
     if (new.sport,new.duration,new.date,new.time) is distinct from (old.sport,old.duration,old.date,old.time) then
       raise exception 'Cancel or resolve the payment before changing the booked service';
     end if;
-    if new.status in ('pending','rejected') and new.status<>old.status and exists
+    if new.status in ('pending','rejected','cancelled') and new.status<>old.status and exists
        (select 1 from public.payments where booking_id=old.id and status in ('pending','failed','paid')) then
       raise exception 'Cancel unpaid checkout or refund payment before declining the booking';
     end if;

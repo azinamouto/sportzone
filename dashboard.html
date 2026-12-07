@@ -406,6 +406,11 @@
         color: #94a3b8;
         border: 1px solid rgba(148, 163, 184, 0.25);
       }
+      .badge-cancelled {
+        background: rgba(148, 163, 184, 0.12);
+        color: #94a3b8;
+        border: 1px solid rgba(148, 163, 184, 0.25);
+      }
 
       /* Court & Notes Column */
       .court-tag {
@@ -867,6 +872,9 @@
         <button class="dash-tab" data-tab="rejected" type="button">
           Declined <span class="tab-badge" id="tab-count-rejected">0</span>
         </button>
+        <button class="dash-tab" data-tab="cancelled" type="button">
+          Cancelled <span class="tab-badge" id="tab-count-cancelled">0</span>
+        </button>
       </div>
 
       <!-- Toolbar: Search & Sports Filter -->
@@ -1082,11 +1090,14 @@
               <option value="confirmed">Confirmed / Approved</option>
               <option value="completed">Completed Session</option>
               <option value="rejected">Declined</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
           <div class="form-group" style="margin-bottom: 0.85rem;">
             <label class="form-label" style="font-size: 0.8rem;">Court Assigned</label>
-            <input type="text" id="assign-court" name="court_assigned" class="form-input" placeholder="e.g. Court 1 / Badminton Hall B" />
+            <select id="assign-court" name="court_assigned" class="form-input">
+              <option value="">No court assigned</option>
+            </select>
           </div>
           <div class="form-group" style="margin-bottom: 1.15rem;">
             <label class="form-label" style="font-size: 0.8rem;">Internal Admin Notes</label>
