@@ -71,10 +71,10 @@ document.addEventListener('DOMContentLoaded', () => {
     button.addEventListener('click', () => chooseSport(button.dataset.sport));
   });
   const specs = {
-    Basketball: ['Full and half court layouts with shock-absorbing flooring, breakaway rims, and LED lighting for evening games.', 'â‚±250 â€“ â‚±400 / hour'],
-    Badminton: ['One regulation vinyl court with anti-glare lighting. Rackets and shuttlecocks are available to rent.', 'â‚±180 â€“ â‚±300 / hour'],
-    Volleyball: ['Indoor court with adjustable net heights for men, women, and mixed tournaments, plus safety boundary margins.', 'â‚±200 â€“ â‚±350 / hour'],
-    Pickleball: ['Non-slip playing surface, regulation net, and marked kitchen zone. Rental paddles and balls available.', 'â‚±150 â€“ â‚±250 / hour']
+    Basketball: ['Full and half court layouts with shock-absorbing flooring, breakaway rims, and LED lighting for evening games.', '₱250 – ₱400 / hour'],
+    Badminton: ['One regulation vinyl court with anti-glare lighting. Rackets and shuttlecocks are available to rent.', '₱180 – ₱300 / hour'],
+    Volleyball: ['Indoor court with adjustable net heights for men, women, and mixed tournaments, plus safety boundary margins.', '₱200 – ₱350 / hour'],
+    Pickleball: ['Non-slip playing surface, regulation net, and marked kitchen zone. Rental paddles and balls available.', '₱150 – ₱250 / hour']
   };
   const gallery = [...document.querySelectorAll('.gallery-item')];
   const info = document.getElementById('sport-info-box');
@@ -140,6 +140,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   dateInput.min = ['year', 'month', 'day'].map(type => today.find(part => part.type === type).value).join('-');
   if (!dateInput.value) dateInput.value = dateInput.min;
+  time.step = 1800;
+  const updateTimeRange = () => {
+    const weekend = [0, 6].includes(new Date(`${dateInput.value}T00:00:00Z`).getUTCDay());
+    time.min = weekend ? '05:30' : '06:00';
+    time.max = weekend ? '22:30' : '22:00';
+  };
+  updateTimeRange();
+  dateInput.addEventListener('change', updateTimeRange);
   const updateBookingFields = () => {
     const scheduled = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].includes(dropdown.value);
     dateInput.required = scheduled;
@@ -155,25 +163,36 @@ document.addEventListener('DOMContentLoaded', () => {
   const sports = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'];
   const toMinutes = value => { const [h, m] = value.split(':').map(Number); return h * 60 + m; };
   const clockLabel = mins => new Date(`2000-01-01T${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}:00`).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+  const openingWindow = () => [0, 6].includes(new Date(`${dateInput.value}T00:00:00Z`).getUTCDay()) ? [330, 1350] : [360, 1320];
+  const clashes = (sport, at, length) => availabilityBookings.some(b => b.sport === sport && b.time && at < toMinutes(b.time) + Number(b.duration) * 60 && at + length > toMinutes(b.time));
+  const hasOneHourSlot = (sport, bookings) => {
+    const [opens, closes] = openingWindow();
+    for (let at = opens; at + 60 <= closes; at += 30) {
+      if (!clashes(sport, at, 60)) return true;
+    }
+    return false;
+  };
   function drawAvailability() {
     const chosen = dropdown.value, start = time.value ? toMinutes(time.value) : null, length = Number(duration.value) * 60;
-    const clashes = (sport, at) => availabilityBookings.some(b => b.sport === sport && b.time && at < toMinutes(b.time) + Number(b.duration)*60 && at + length > toMinutes(b.time));
     document.querySelectorAll('[data-court-status]').forEach(el => {
       const sport = el.dataset.courtStatus, bookings = availabilityBookings.filter(b => b.sport === sport);
-      const busy = chosen === sport && start !== null ? clashes(sport, start) : bookings.length > 0;
+      const busy = chosen === sport && start !== null ? clashes(sport, start, length) : !hasOneHourSlot(sport, bookings);
+      const label = busy ? 'Fully reserved' : bookings.length ? 'Available · some times reserved' : 'Available';
       el.classList.remove('is-unavailable');
       el.classList.toggle('is-booked', busy);
-      el.innerHTML = `<span class="availability-dot" aria-hidden="true"></span>${busy ? 'Reserved' : 'Available'}${bookings.length && chosen !== sport ? ` Â· ${bookings.map(b => `${clockLabel(toMinutes(b.time))}â€“${clockLabel(toMinutes(b.time)+Number(b.duration)*60)}`).join(', ')}` : ''}`;
+      el.innerHTML = `<span class="availability-dot" aria-hidden="true"></span>${busy ? (chosen === sport && start !== null ? 'Reserved at selected time' : label) : label}${bookings.length && !(chosen === sport && start !== null) ? ` · ${bookings.map(b => `${clockLabel(toMinutes(b.time))}–${clockLabel(toMinutes(b.time)+Number(b.duration)*60)}`).join(', ')}` : ''}`;
     });
     availabilityList.innerHTML = sports.map(sport => {
       const bookings = availabilityBookings.filter(b => b.sport === sport).sort((a,b) => a.time.localeCompare(b.time));
-      const busy = chosen === sport && start !== null ? clashes(sport, start) : bookings.length > 0;
+      const busy = chosen === sport && start !== null ? clashes(sport, start, length) : !hasOneHourSlot(sport, bookings);
+      const [opens, closes] = openingWindow();
       let next = null;
-      if (chosen === sport && start !== null && busy) for (let n = Math.ceil(start/30)*30+30; n+length<=1320; n+=30) {
-        if (!bookings.some(b => n < toMinutes(b.time)+Number(b.duration)*60 && n+length>toMinutes(b.time))) { next=n; break; }
+      if (chosen === sport && start !== null && busy) for (let n = Math.max(opens, Math.ceil(start/30)*30); n+length<=closes; n+=30) {
+        if (!clashes(sport, n, length)) { next=n; break; }
       }
-      const booked = bookings.map(b => `<li><span class="availability-dot is-booked"></span>${clockLabel(toMinutes(b.time))}â€“${clockLabel(toMinutes(b.time)+Number(b.duration)*60)} <small>Reserved</small></li>`).join('') || '<li class="schedule-empty">No reservations for this date.</li>';
-      return `<article class="schedule-sport"><p class="schedule-status ${busy?'is-booked':''}"><span class="availability-dot ${busy?'is-booked':''}"></span><strong>${sport} Court</strong> Â· ${busy?'Reserved':'Available'}</p><ul>${booked}</ul>${next === null ? '' : `<button class="suggested-slot" type="button" data-start="${String(Math.floor(next/60)).padStart(2,'0')}:${String(next%60).padStart(2,'0')}">Reserve next available Â· ${clockLabel(next)}</button>`}</article>`;
+      const booked = bookings.map(b => `<li><span class="availability-dot is-booked"></span>${clockLabel(toMinutes(b.time))}–${clockLabel(toMinutes(b.time)+Number(b.duration)*60)} <small>Reserved</small></li>`).join('') || '<li class="schedule-empty">No reservations for this date.</li>';
+      const state = busy ? (chosen === sport && start !== null ? 'Reserved at selected time' : 'Fully reserved') : bookings.length ? 'Available · some times reserved' : 'Available';
+      return `<article class="schedule-sport"><p class="schedule-status ${busy?'is-booked':''}"><span class="availability-dot ${busy?'is-booked':''}"></span><strong>${sport} Court</strong> · ${state}</p><ul>${booked}</ul>${next === null ? '' : `<button class="suggested-slot" type="button" data-start="${String(Math.floor(next/60)).padStart(2,'0')}:${String(next%60).padStart(2,'0')}">Reserve next available · ${clockLabel(next)}</button>`}</article>`;
     }).join('');
     if (availabilityNext && !(chosen && start !== null && clashes(chosen,start))) availabilityNext.textContent = '';
   }
@@ -199,7 +218,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const submitBtn = form.querySelector('button[type="submit"]');
     if (submitBtn.disabled) return;
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Sendingâ€¦';
+    submitBtn.textContent = 'Sending…';
     feedback.replaceChildren();
     try {
       const response = await fetch('/api/requests', {
@@ -254,7 +273,7 @@ document.addEventListener('DOMContentLoaded', () => {
       feedback.className = 'form-feedback';
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Send inquiry â†—';
+      submitBtn.textContent = 'Send inquiry ↗';
     }
   });
   // Filters retain ordinary buttons and expose the selected state to assistive tech.
@@ -287,10 +306,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (time.value) {
       const [hour, minute] = time.value.split(':').map(Number);
       const end = ((hour * 60 + minute + hours * 60) % 1440);
-      parts.push(`${time.value}â€“${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`);
+      parts.push(`${time.value}–${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`);
     }
-    document.getElementById('session-detail').textContent = sport ? parts.join(' Â· ') : 'Select a sport and duration to see an estimate.';
-    document.getElementById('session-price').textContent = range ? `â‚±${(range[0] * hours).toLocaleString('en-PH')} â€“ â‚±${(range[1] * hours).toLocaleString('en-PH')}` : 'Letâ€™s make time to play.';
+    document.getElementById('session-detail').textContent = sport ? parts.join(' · ') : 'Select a sport and duration to see an estimate.';
+    document.getElementById('session-price').textContent = range ? `₱${(range[0] * hours).toLocaleString('en-PH')} – ₱${(range[1] * hours).toLocaleString('en-PH')}` : 'Let’s make time to play.';
   }
   [dropdown, duration, dateInput, time].forEach(input => input.addEventListener('change', () => {
     updateSession();

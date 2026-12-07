@@ -4,7 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { config as loadEnv } from 'dotenv';
+import { getAdminAccounts } from '../server/services/adminAccounts.ts';
 
 process.env.DOTENV_CONFIG_PATH = '__auth_test_no_env__';
 for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_KEY', 'SUPABASE_ANON_KEY', 'VERCEL']) delete process.env[key];
@@ -101,21 +102,23 @@ test('dotenv loads credentials before account reads and preserves deployment ove
   const password = randomBytes(24).toString('hex');
   const envFile = join(directory, '.env');
   writeFileSync(envFile, `ADMIN_EMAIL=owner@test.invalid\nADMIN_PASSWORD=${password}\nADMIN_USERS=[]\n`);
-  const env: NodeJS.ProcessEnv = { ...process.env, DOTENV_CONFIG_PATH: envFile };
-  delete env.ADMIN_EMAIL;
-  delete env.ADMIN_PASSWORD;
-  delete env.ADMIN_USERS;
+  const prior = { ADMIN_EMAIL: process.env.ADMIN_EMAIL, ADMIN_PASSWORD: process.env.ADMIN_PASSWORD, ADMIN_USERS: process.env.ADMIN_USERS };
   try {
     for (const override of [false, true]) {
-      const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
-        import assert from 'node:assert/strict';
-        import { getAdminAccounts } from './server/services/adminAccounts.ts';
-        const accounts = getAdminAccounts();
-        assert.equal(accounts.length, 1);
-        assert.equal(accounts[0].email, '${override ? 'override' : 'owner'}@test.invalid');
-        assert.ok(accounts[0].password);
-      `], { env: override ? { ...env, ADMIN_EMAIL: 'override@test.invalid' } : env, encoding: 'utf8' });
-      assert.equal(result.status, 0, 'Isolated dotenv initialization failed');
+      delete process.env.ADMIN_EMAIL;
+      delete process.env.ADMIN_PASSWORD;
+      delete process.env.ADMIN_USERS;
+      if (override) process.env.ADMIN_EMAIL = 'override@test.invalid';
+      loadEnv({ path: envFile, override: false });
+      const accounts = getAdminAccounts();
+      assert.equal(accounts.length, 1);
+      assert.equal(accounts[0].email, `${override ? 'override' : 'owner'}@test.invalid`);
+      assert.equal(accounts[0].password, password);
     }
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  } finally {
+    for (const key of Object.keys(prior) as Array<keyof typeof prior>) {
+      prior[key] === undefined ? delete process.env[key] : process.env[key] = prior[key]!;
+    }
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

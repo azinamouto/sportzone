@@ -25,6 +25,7 @@ create table if not exists public.booking_requests (
 alter table public.booking_requests add column if not exists tracking_token_hash text;
 alter table public.booking_requests add column if not exists payment_method text
   check (payment_method in ('cash', 'card', 'gcash', 'other'));
+alter table public.booking_requests add column if not exists decline_reason text not null default '';
 
 alter table public.booking_requests enable row level security;
 
@@ -48,13 +49,16 @@ create index if not exists admin_sessions_expires_at_idx
 -- Atomic one-court-per-sport reservations. Re-run this schema to install updates.
 create or replace function public.create_court_booking(p_booking jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare b public.booking_requests; start_min integer; finish_min integer;
+declare b public.booking_requests; start_min integer; finish_min integer; opening_min integer; closing_min integer; day_of_week integer;
 begin
   if p_booking->>'sport' not in ('Basketball','Badminton','Volleyball','Pickleball') then raise exception 'Invalid court sport'; end if;
   if (p_booking->>'duration')::numeric <= 0 or (p_booking->>'duration')::numeric > 3 then raise exception 'Booking duration must be no more than 3 hours'; end if;
   start_min := split_part(p_booking->>'time', ':', 1)::integer * 60 + split_part(p_booking->>'time', ':', 2)::integer;
   finish_min := start_min + ceil((p_booking->>'duration')::numeric * 60)::integer;
-  if finish_min > 1440 then raise exception 'Booking must end before midnight'; end if;
+  day_of_week := extract(dow from (p_booking->>'date')::date)::integer;
+  opening_min := case when day_of_week in (0,6) then 330 else 360 end;
+  closing_min := case when day_of_week in (0,6) then 1350 else 1320 end;
+  if start_min < opening_min or finish_min > closing_min then raise exception 'Booking must fit within opening hours'; end if;
   perform pg_advisory_xact_lock(hashtext(p_booking->>'sport'), hashtext(p_booking->>'date'));
   if exists (select 1 from public.booking_requests r where r.sport=p_booking->>'sport' and r.date=p_booking->>'date'
     and r.status in ('confirmed','completed')
@@ -69,7 +73,7 @@ grant execute on function public.create_court_booking(jsonb) to service_role;
 create index if not exists booking_requests_court_schedule_idx on public.booking_requests (sport, date, status);
 
 create or replace function public.guard_court_schedule() returns trigger language plpgsql as $$
-declare start_min integer; finish_min integer;
+declare start_min integer; finish_min integer; opening_min integer; closing_min integer; day_of_week integer;
 begin
   if new.sport not in ('Basketball','Badminton','Volleyball','Pickleball') then return new; end if;
   if new.duration is null or new.duration <= 0 or new.duration > 3 then raise exception 'Booking duration must be no more than 3 hours'; end if;
@@ -82,7 +86,10 @@ begin
   perform pg_advisory_xact_lock(hashtext(new.sport), hashtext(new.date));
   start_min := split_part(new.time, ':', 1)::integer * 60 + split_part(new.time, ':', 2)::integer;
   finish_min := start_min + ceil(new.duration * 60)::integer;
-  if finish_min > 1440 then raise exception 'Booking must end before midnight'; end if;
+  day_of_week := extract(dow from new.date::date)::integer;
+  opening_min := case when day_of_week in (0,6) then 330 else 360 end;
+  closing_min := case when day_of_week in (0,6) then 1350 else 1320 end;
+  if start_min < opening_min or finish_min > closing_min then raise exception 'Booking must fit within opening hours'; end if;
   if new.status not in ('confirmed','completed') then return new; end if;
   if exists (select 1 from public.booking_requests r where r.id <> new.id and r.sport=new.sport and r.date=new.date
     and r.status in ('confirmed','completed')

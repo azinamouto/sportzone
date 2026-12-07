@@ -4,6 +4,9 @@ Checkout uses the existing Express API, Supabase database, private inquiry token
 and admin sessions. Online payments use real PayMongo Hosted Checkout. There are
 no card fields in Sports Zone and no simulated payment route in the application.
 
+test mode
+test 
+
 ## Configure test mode
 
 1. Use a **test Supabase project** and a PayMongo test account. Run

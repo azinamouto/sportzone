@@ -29,6 +29,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const todayParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
     availabilityDate.value = ['year', 'month', 'day'].map(type => todayParts.find(part => part.type === type).value).join('-');
     const timeLabel = value => new Date(`2000-01-01T${value}:00`).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+    const courtHasFreeHour = (sport, bookings) => {
+      const weekend = [0, 6].includes(new Date(`${availabilityDate.value}T00:00:00Z`).getUTCDay());
+      const opening = weekend ? 330 : 360;
+      const closing = weekend ? 1350 : 1320;
+      for (let start = opening; start + 60 <= closing; start += 30) {
+        if (!bookings.some(booking => {
+          const bookedStart = Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5));
+          return start < bookedStart + Number(booking.duration) * 60 && start + 60 > bookedStart;
+        })) return true;
+      }
+      return false;
+    };
     refreshCourtAvailability = async function () {
       try {
         const response = await fetch(`/api/availability?date=${encodeURIComponent(availabilityDate.value)}`, { cache: 'no-store' });
@@ -37,16 +49,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const fragment = document.createDocumentFragment();
         ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].forEach(sport => {
           const reserved = bookings.filter(booking => booking.sport === sport).sort((a, b) => a.time.localeCompare(b.time));
+          const fullyReserved = !courtHasFreeHour(sport, reserved);
           const row = document.createElement('article');
           row.className = 'dash-court-status';
           const heading = document.createElement('p');
-          heading.className = `dash-court-status-label${reserved.length ? ' is-booked' : ''}`;
+          heading.className = `dash-court-status-label${fullyReserved ? ' is-booked' : ''}`;
           const dot = document.createElement('span');
-          dot.className = `availability-dot${reserved.length ? ' is-booked' : ''}`;
+          dot.className = `availability-dot${fullyReserved ? ' is-booked' : ''}`;
           dot.setAttribute('aria-hidden', 'true');
           const name = document.createElement('strong');
           name.textContent = `${sport} Court`;
-          heading.append(dot, name, document.createTextNode(reserved.length ? ' · Reserved' : ' · Available'));
+          const state = fullyReserved ? 'Fully reserved' : reserved.length ? 'Available · some times reserved' : 'Available';
+          heading.append(dot, name, document.createTextNode(` · ${state}`));
           row.append(heading);
           if (reserved.length) {
             const list = document.createElement('ul');
@@ -131,6 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const assignStatus = document.getElementById('assign-status');
   const assignCourt = document.getElementById('assign-court');
   const assignNotes = document.getElementById('assign-notes');
+  let activeAssignRequest = null;
   const assignTitle = document.getElementById('assign-modal-title');
 
   // Detail Modal
@@ -723,7 +738,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const req = activeMenuRequest;
     closeFloatingMenu();
     if (confirm(`Decline booking inquiry for ${req.name} (${req.sport})?`)) {
-      await updateStatus(req.id, 'rejected');
+      const reason = prompt('Decline reason shown to the customer:', req.decline_reason || 'The requested schedule is unavailable.');
+      if (reason !== null) await updateStatus(req.id, 'rejected', { decline_reason: reason.trim() });
     }
   });
 
@@ -766,6 +782,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function openAssignModal(req) {
+    activeAssignRequest = req;
     assignReqId.value = req.id;
     assignStatus.value = req.status;
     assignCourt.value = req.court_assigned || '';
@@ -788,7 +805,8 @@ document.addEventListener('DOMContentLoaded', () => {
   detailBtnReject.addEventListener('click', async () => {
     if (!activeDetailRequest) return;
     if (confirm(`Decline booking request for ${activeDetailRequest.name}?`)) {
-      await updateStatus(activeDetailRequest.id, 'rejected');
+      const reason = prompt('Decline reason shown to the customer:', activeDetailRequest.decline_reason || 'The requested schedule is unavailable.');
+      if (reason !== null) await updateStatus(activeDetailRequest.id, 'rejected', { decline_reason: reason.trim() });
       detailModal.classList.remove('open');
     }
   });
@@ -842,12 +860,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  async function updateStatus(id, status) {
+  async function updateStatus(id, status, extra = {}) {
     try {
       const res = await fetch(`/api/requests/${id}`, {
         method: 'PATCH',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, ...extra }),
       });
       const json = await res.json();
       if (json.success) {
@@ -886,6 +904,11 @@ document.addEventListener('DOMContentLoaded', () => {
       court_assigned: assignCourt.value.trim(),
       admin_notes: assignNotes.value.trim(),
     };
+    if (payload.status === 'rejected') {
+      const reason = prompt('Decline reason shown to the customer:', activeAssignRequest?.decline_reason || 'The requested schedule is unavailable.');
+      if (reason === null) return;
+      payload.decline_reason = reason.trim();
+    }
 
     try {
       const res = await fetch(`/api/requests/${id}`, {

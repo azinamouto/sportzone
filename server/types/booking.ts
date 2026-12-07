@@ -19,6 +19,7 @@ export interface BookingRequest {
   updated_at: string;
   tracking_token_hash?: string;
   payment_method?: PaymentMethod | null;
+  decline_reason?: string;
 }
 
 export interface CreateBookingDTO {
@@ -38,4 +39,5 @@ export interface UpdateBookingDTO {
   status?: BookingStatus;
   admin_notes?: string;
   court_assigned?: string;
+  decline_reason?: string;
 }
