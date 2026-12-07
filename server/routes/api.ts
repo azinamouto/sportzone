@@ -15,6 +15,7 @@ router.post('/auth/logout', AuthController.logout);
  * Customer Endpoint: Public court reservation inquiry
  */
 router.post('/requests', BookingRequestController.store);
+router.get('/availability', BookingRequestController.availability);
 router.get('/requests/:id/receipt', BookingRequestController.receipt);
 router.patch('/requests/:id/payment-method', BookingRequestController.paymentMethod);
 

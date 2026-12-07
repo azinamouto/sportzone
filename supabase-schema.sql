@@ -44,3 +44,53 @@ create table if not exists public.admin_sessions (
 alter table public.admin_sessions enable row level security;
 create index if not exists admin_sessions_expires_at_idx
   on public.admin_sessions (expires_at);
+
+-- Atomic one-court-per-sport reservations. Re-run this schema to install updates.
+create or replace function public.create_court_booking(p_booking jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare b public.booking_requests; start_min integer; finish_min integer;
+begin
+  if p_booking->>'sport' not in ('Basketball','Badminton','Volleyball','Pickleball') then raise exception 'Invalid court sport'; end if;
+  if (p_booking->>'duration')::numeric <= 0 or (p_booking->>'duration')::numeric > 3 then raise exception 'Booking duration must be no more than 3 hours'; end if;
+  start_min := split_part(p_booking->>'time', ':', 1)::integer * 60 + split_part(p_booking->>'time', ':', 2)::integer;
+  finish_min := start_min + ceil((p_booking->>'duration')::numeric * 60)::integer;
+  if finish_min > 1440 then raise exception 'Booking must end before midnight'; end if;
+  perform pg_advisory_xact_lock(hashtext(p_booking->>'sport'), hashtext(p_booking->>'date'));
+  if exists (select 1 from public.booking_requests r where r.sport=p_booking->>'sport' and r.date=p_booking->>'date'
+    and r.status in ('confirmed','completed')
+    and start_min < split_part(r.time, ':', 1)::integer * 60 + split_part(r.time, ':', 2)::integer + ceil(r.duration * 60)::integer
+    and finish_min > split_part(r.time, ':', 1)::integer * 60 + split_part(r.time, ':', 2)::integer)
+  then return jsonb_build_object('success', false); end if;
+  insert into public.booking_requests select (jsonb_populate_record(null::public.booking_requests, p_booking)).* returning * into b;
+  return jsonb_build_object('success', true, 'booking', to_jsonb(b));
+end $$;
+revoke all on function public.create_court_booking(jsonb) from public, anon, authenticated;
+grant execute on function public.create_court_booking(jsonb) to service_role;
+create index if not exists booking_requests_court_schedule_idx on public.booking_requests (sport, date, status);
+
+create or replace function public.guard_court_schedule() returns trigger language plpgsql as $$
+declare start_min integer; finish_min integer;
+begin
+  if new.sport not in ('Basketball','Badminton','Volleyball','Pickleball') then return new; end if;
+  if new.duration is null or new.duration <= 0 or new.duration > 3 then raise exception 'Booking duration must be no more than 3 hours'; end if;
+  -- Pending scheduled bookings also need valid schedule fields and duration.
+  if new.date is null or new.time is null then
+    if new.status in ('confirmed','completed') then raise exception 'Scheduled court bookings require a date and time'; end if;
+    return new;
+  end if;
+  if new.time !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then raise exception 'Invalid court booking start time'; end if;
+  perform pg_advisory_xact_lock(hashtext(new.sport), hashtext(new.date));
+  start_min := split_part(new.time, ':', 1)::integer * 60 + split_part(new.time, ':', 2)::integer;
+  finish_min := start_min + ceil(new.duration * 60)::integer;
+  if finish_min > 1440 then raise exception 'Booking must end before midnight'; end if;
+  if new.status not in ('confirmed','completed') then return new; end if;
+  if exists (select 1 from public.booking_requests r where r.id <> new.id and r.sport=new.sport and r.date=new.date
+    and r.status in ('confirmed','completed')
+    and start_min < split_part(r.time, ':', 1)::integer * 60 + split_part(r.time, ':', 2)::integer + ceil(r.duration * 60)::integer
+    and finish_min > split_part(r.time, ':', 1)::integer * 60 + split_part(r.time, ':', 2)::integer)
+  then raise exception 'Court is already reserved for this time'; end if;
+  return new;
+end $$;
+drop trigger if exists guard_court_schedule on public.booking_requests;
+create trigger guard_court_schedule before insert or update of sport,date,time,duration,status on public.booking_requests
+for each row execute function public.guard_court_schedule();

@@ -15,7 +15,7 @@ export function createReceiptTracker() {
   const labels = { pending: 'Pending', confirmed: 'Confirmed', rejected: 'Declined', completed: 'Completed' };
   const messages = {
     pending: 'Waiting for the team to confirm your request.',
-    confirmed: 'Your court request is confirmed.',
+    confirmed: 'Your court booking has been automatically approved.',
     rejected: 'Your request was declined. Contact us for another slot.',
     completed: 'Your booking is complete.',
   };
@@ -214,7 +214,7 @@ export function createReceiptTracker() {
       activeId = id;
       persist();
       render();
-      notice.textContent = 'Inquiry received.';
+      notice.textContent = data.status === 'confirmed' ? 'Court booking approved.' : 'Inquiry received.';
       panel.focus({ preventScroll: true });
       panel.scrollIntoView({ block: 'nearest' });
     },

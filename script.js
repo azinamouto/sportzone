@@ -1,4 +1,4 @@
-import { createReceiptTracker } from './receipt.js';
+﻿import { createReceiptTracker } from './receipt.js';
 import { initHomepageMotion } from './homepage-motion.js';
 import { initBackgroundMusic } from './background-music.js';
 
@@ -71,10 +71,10 @@ document.addEventListener('DOMContentLoaded', () => {
     button.addEventListener('click', () => chooseSport(button.dataset.sport));
   });
   const specs = {
-    Basketball: ['Full and half court layouts with shock-absorbing flooring, breakaway rims, and LED lighting for evening games.', '₱250 – ₱400 / hour'],
-    Badminton: ['Two regulation vinyl courts with anti-glare lighting. Rackets and shuttlecocks are available to rent.', '₱180 – ₱300 / hour'],
-    Volleyball: ['Indoor court with adjustable net heights for men, women, and mixed tournaments, plus safety boundary margins.', '₱200 – ₱350 / hour'],
-    Pickleball: ['Non-slip playing surface, regulation net, and marked kitchen zone. Rental paddles and balls available.', '₱150 – ₱250 / hour']
+    Basketball: ['Full and half court layouts with shock-absorbing flooring, breakaway rims, and LED lighting for evening games.', 'â‚±250 â€“ â‚±400 / hour'],
+    Badminton: ['One regulation vinyl court with anti-glare lighting. Rackets and shuttlecocks are available to rent.', 'â‚±180 â€“ â‚±300 / hour'],
+    Volleyball: ['Indoor court with adjustable net heights for men, women, and mixed tournaments, plus safety boundary margins.', 'â‚±200 â€“ â‚±350 / hour'],
+    Pickleball: ['Non-slip playing surface, regulation net, and marked kitchen zone. Rental paddles and balls available.', 'â‚±150 â€“ â‚±250 / hour']
   };
   const gallery = [...document.querySelectorAll('.gallery-item')];
   const info = document.getElementById('sport-info-box');
@@ -108,6 +108,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const form = document.getElementById('contact-form');
   const phoneInput = document.getElementById('contact-phone');
+  const duration = document.getElementById('contact-duration');
+  const time = document.getElementById('contact-time');
   const phoneLength = phoneInput.maxLength;
   // Keep phone numbers as text so leading zeroes survive. Sanitize typing,
   // pasting and autofill without blocking navigation keys or keyboard shortcuts.
@@ -137,6 +139,59 @@ document.addEventListener('DOMContentLoaded', () => {
   const dateInput = document.getElementById('contact-date');
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   dateInput.min = ['year', 'month', 'day'].map(type => today.find(part => part.type === type).value).join('-');
+  if (!dateInput.value) dateInput.value = dateInput.min;
+  const updateBookingFields = () => {
+    const scheduled = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].includes(dropdown.value);
+    dateInput.required = scheduled;
+    time.required = scheduled;
+    duration.required = scheduled;
+    document.querySelectorAll('[data-schedule-required]').forEach(marker => { marker.hidden = !scheduled; });
+  };
+  dropdown.addEventListener('change', updateBookingFields);
+  updateBookingFields();
+  const availabilityList = document.getElementById('availability-list');
+  const availabilityNext = document.getElementById('availability-next');
+  let availabilityBookings = [];
+  const sports = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'];
+  const toMinutes = value => { const [h, m] = value.split(':').map(Number); return h * 60 + m; };
+  const clockLabel = mins => new Date(`2000-01-01T${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}:00`).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+  function drawAvailability() {
+    const chosen = dropdown.value, start = time.value ? toMinutes(time.value) : null, length = Number(duration.value) * 60;
+    const clashes = (sport, at) => availabilityBookings.some(b => b.sport === sport && b.time && at < toMinutes(b.time) + Number(b.duration)*60 && at + length > toMinutes(b.time));
+    document.querySelectorAll('[data-court-status]').forEach(el => {
+      const sport = el.dataset.courtStatus, bookings = availabilityBookings.filter(b => b.sport === sport);
+      const busy = chosen === sport && start !== null ? clashes(sport, start) : bookings.length > 0;
+      el.classList.remove('is-unavailable');
+      el.classList.toggle('is-booked', busy);
+      el.innerHTML = `<span class="availability-dot" aria-hidden="true"></span>${busy ? 'Reserved' : 'Available'}${bookings.length && chosen !== sport ? ` Â· ${bookings.map(b => `${clockLabel(toMinutes(b.time))}â€“${clockLabel(toMinutes(b.time)+Number(b.duration)*60)}`).join(', ')}` : ''}`;
+    });
+    availabilityList.innerHTML = sports.map(sport => {
+      const bookings = availabilityBookings.filter(b => b.sport === sport).sort((a,b) => a.time.localeCompare(b.time));
+      const busy = chosen === sport && start !== null ? clashes(sport, start) : bookings.length > 0;
+      let next = null;
+      if (chosen === sport && start !== null && busy) for (let n = Math.ceil(start/30)*30+30; n+length<=1320; n+=30) {
+        if (!bookings.some(b => n < toMinutes(b.time)+Number(b.duration)*60 && n+length>toMinutes(b.time))) { next=n; break; }
+      }
+      const booked = bookings.map(b => `<li><span class="availability-dot is-booked"></span>${clockLabel(toMinutes(b.time))}â€“${clockLabel(toMinutes(b.time)+Number(b.duration)*60)} <small>Reserved</small></li>`).join('') || '<li class="schedule-empty">No reservations for this date.</li>';
+      return `<article class="schedule-sport"><p class="schedule-status ${busy?'is-booked':''}"><span class="availability-dot ${busy?'is-booked':''}"></span><strong>${sport} Court</strong> Â· ${busy?'Reserved':'Available'}</p><ul>${booked}</ul>${next === null ? '' : `<button class="suggested-slot" type="button" data-start="${String(Math.floor(next/60)).padStart(2,'0')}:${String(next%60).padStart(2,'0')}">Reserve next available Â· ${clockLabel(next)}</button>`}</article>`;
+    }).join('');
+    if (availabilityNext && !(chosen && start !== null && clashes(chosen,start))) availabilityNext.textContent = '';
+  }
+  async function loadAvailability() {
+    if (!dateInput.value) return;
+    try { const r = await fetch(`/api/availability?date=${encodeURIComponent(dateInput.value)}`, {cache:'no-store'}); if (!r.ok) throw Error(); availabilityBookings = (await r.json()).bookings || []; drawAvailability(); }
+    catch {
+      availabilityList.textContent = 'Availability is temporarily unavailable. Please try again.';
+      document.querySelectorAll('[data-court-status]').forEach(el => {
+        el.classList.remove('is-booked');
+        el.classList.add('is-unavailable');
+        el.textContent = 'Availability unavailable';
+      });
+    }
+  }
+  availabilityList.addEventListener('click', event => { const button=event.target.closest('.suggested-slot'); if(button){time.value=button.dataset.start;time.dispatchEvent(new Event('change',{bubbles:true}));} });
+  loadAvailability();
+  setInterval(() => { if (!document.hidden) loadAvailability(); }, 15000);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
@@ -144,7 +199,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const submitBtn = form.querySelector('button[type="submit"]');
     if (submitBtn.disabled) return;
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Sending…';
+    submitBtn.textContent = 'Sendingâ€¦';
     feedback.replaceChildren();
     try {
       const response = await fetch('/api/requests', {
@@ -154,6 +209,28 @@ document.addEventListener('DOMContentLoaded', () => {
         signal: AbortSignal.timeout(20000),
       });
       const result = await response.json();
+      if (response.status === 409 && result.conflict) {
+        const next = result.next_available;
+        const display = value => new Date(`2000-01-01T${value}:00`).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+        const nextDateLabel = next ? new Date(`${next.date}T12:00:00`).toLocaleDateString('en-PH', { dateStyle: 'medium' }) : '';
+        feedback.textContent = `${result.message} ${next ? `Next available: ${nextDateLabel}, ${display(next.time)} for ${next.duration} hour${next.duration === 1 ? '' : 's'}.` : result.availability_lookup_failed ? 'The next opening could not be loaded. Refresh the schedule to try again.' : 'No opening was found in the next 90 days.'}`;
+        feedback.className = 'form-feedback is-conflict';
+        if (next) {
+          availabilityNext.textContent = `Next ${dropdown.value} opening: ${nextDateLabel} at ${display(next.time)}.`;
+          const chooseNext = document.createElement('button');
+          chooseNext.type = 'button';
+          chooseNext.className = 'suggested-slot';
+          chooseNext.textContent = 'Use this date and time';
+          chooseNext.addEventListener('click', () => {
+            dateInput.value = next.date;
+            time.value = next.time;
+            dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+          feedback.append(chooseNext);
+        }
+        await loadAvailability();
+        return;
+      }
       if (response.status === 422) {
         const errors = result.errors && typeof result.errors === 'object' ? result.errors : {};
         const messages = Object.values(errors).flat().filter(message => typeof message === 'string');
@@ -166,14 +243,18 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error('Submission failed');
       }
       tracker.add(result.data, result.tracking_token);
+      const submittedDate = values.date;
       form.reset();
+      if (submittedDate) dateInput.value = submittedDate;
+      updateBookingFields();
       updateSession();
+      await loadAvailability();
     } catch {
       feedback.textContent = 'Unable to confirm submission. Please contact us before trying again.';
       feedback.className = 'form-feedback';
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Send inquiry ↗';
+      submitBtn.textContent = 'Send inquiry â†—';
     }
   });
   // Filters retain ordinary buttons and expose the selected state to assistive tech.
@@ -193,8 +274,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }));
 
   const rates = { Basketball: [250, 400], Badminton: [180, 300], Volleyball: [200, 350], Pickleball: [150, 250] };
-  const duration = document.getElementById('contact-duration');
-  const time = document.getElementById('contact-time');
   function updateSession() {
     const sport = dropdown.value;
     const hours = Number(duration.value);
@@ -205,11 +284,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const date = new Date(`${dateInput.value}T12:00:00`);
       parts.push(date.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }));
     }
-    if (time.value) parts.push(time.value);
-    document.getElementById('session-detail').textContent = sport ? parts.join(' · ') : 'Select a sport and duration to see an estimate.';
-    document.getElementById('session-price').textContent = range ? `₱${(range[0] * hours).toLocaleString('en-PH')} – ₱${(range[1] * hours).toLocaleString('en-PH')}` : 'Let’s make time to play.';
+    if (time.value) {
+      const [hour, minute] = time.value.split(':').map(Number);
+      const end = ((hour * 60 + minute + hours * 60) % 1440);
+      parts.push(`${time.value}â€“${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`);
+    }
+    document.getElementById('session-detail').textContent = sport ? parts.join(' Â· ') : 'Select a sport and duration to see an estimate.';
+    document.getElementById('session-price').textContent = range ? `â‚±${(range[0] * hours).toLocaleString('en-PH')} â€“ â‚±${(range[1] * hours).toLocaleString('en-PH')}` : 'Letâ€™s make time to play.';
   }
-  [dropdown, duration, dateInput, time].forEach(input => input.addEventListener('change', updateSession));
+  [dropdown, duration, dateInput, time].forEach(input => input.addEventListener('change', () => {
+    updateSession();
+    if (dateInput.value) loadAvailability();
+  }));
   updateSession();
   // Stale prepared messages are removed as soon as the visitor edits their inquiry.
   form.addEventListener('input', () => {

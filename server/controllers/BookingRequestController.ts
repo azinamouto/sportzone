@@ -19,6 +19,18 @@ async function findPrivateReceipt(req: Request) {
  * Formatted cleanly according to Laravel Resource Controller conventions
  */
 export class BookingRequestController {
+  static async availability(req: Request, res: Response) {
+    const date = String(req.query.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)
+      return res.status(422).json({ success: false, message: 'Choose a valid date.' });
+    try {
+      const bookings = await BookingRequestModel.availability(date);
+      return res.json({ success: true, date, bookings: bookings.map(({ sport, time, duration }) => ({ sport, time, duration })) });
+    } catch (error: any) {
+      console.error('[BookingRequestController.availability] error:', error);
+      return res.status(503).json({ success: false, message: 'Availability is temporarily unavailable.' });
+    }
+  }
   /**
    * GET /api/requests
    * Display a listing of booking requests
@@ -77,6 +89,17 @@ export class BookingRequestController {
         });
       }
 
+      const courtSports = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'];
+      const isCourtBooking = courtSports.includes(sport);
+      const durationNum = Number(duration || 1);
+      const dateIsValid = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
+      const timeIsValid = typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+      const endsWithinDay = timeIsValid && Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + durationNum * 60 <= 1440;
+      const todayManila = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      if (isCourtBooking && (!dateIsValid || date < todayManila || !timeIsValid || !Number.isFinite(durationNum) || durationNum <= 0 || durationNum > 3 || !endsWithinDay)) {
+        return res.status(422).json({ success: false, errors: { date: ['Choose a date, start time, and booking duration of up to 3 hours.'] } });
+      }
+
       const dto: CreateBookingDTO = {
         name,
         phone,
@@ -90,12 +113,30 @@ export class BookingRequestController {
 
       const trackingToken = randomBytes(32).toString('hex');
       dto.tracking_token_hash = createHash('sha256').update(trackingToken).digest('hex');
-      const created = await BookingRequestModel.create(dto);
+      const result = isCourtBooking ? await BookingRequestModel.createCourtBooking(dto) : { booking: await BookingRequestModel.create(dto) };
+      if (result.conflict) {
+        const startDate = new Date(`${date}T00:00:00Z`);
+        const lastDate = new Date(startDate.getTime() + 90 * 86400000).toISOString().slice(0, 10);
+        let schedule: Awaited<ReturnType<typeof BookingRequestModel.availabilityRange>> = [];
+        let availabilityLookupFailed = false;
+        try { schedule = await BookingRequestModel.availabilityRange(date, lastDate); }
+        catch (availabilityError) { availabilityLookupFailed = true; console.error('[BookingRequestController.store] next-slot lookup failed:', availabilityError); }
+        let nextAvailable: { date: string; time: string; duration: number } | null = null;
+        for (let offset = 0; offset <= 90 && !nextAvailable; offset++) {
+          const slotDate = new Date(startDate.getTime() + offset * 86400000).toISOString().slice(0, 10);
+          const booked = schedule.filter(b => b.sport === sport && b.date === slotDate);
+          const after = offset === 0 ? time : '05:30';
+          const free = nextFreeSlot(booked, after, durationNum);
+          if (free) nextAvailable = { date: slotDate, time: free.time, duration: durationNum };
+        }
+        return res.status(409).json({ success: false, conflict: true, message: 'That court is already reserved for the selected time.', next_available: nextAvailable, availability_lookup_failed: availabilityLookupFailed });
+      }
+      const created = result.booking!;
       const { tracking_token_hash, ...customerRequest } = created;
 
       return res.status(201).json({
         success: true,
-        message: 'Court booking request submitted successfully! Our team will review your slot.',
+        message: isCourtBooking ? 'Your court booking is approved.' : 'Your inquiry was submitted successfully.',
         data: customerRequest,
         tracking_token: trackingToken,
       });
@@ -216,6 +257,7 @@ export class BookingRequestController {
       });
     } catch (error: any) {
       if (error?.code === 'PAYMENT_CONFLICT') return res.status(409).json({ success: false, message: error.message });
+      if (error?.code === 'COURT_CONFLICT' || (error?.code === 'P0001' && /Court is already reserved/i.test(error.message || ''))) return res.status(409).json({ success: false, conflict: true, message: 'Court is already reserved for this time.' });
       console.error('[BookingRequestController.update] error:', error);
       return res.status(500).json({
         success: false,
@@ -273,4 +315,15 @@ export class BookingRequestController {
       });
     }
   }
+}
+
+function nextFreeSlot(bookings: Array<{ time?: string; duration: number }>, after: string, duration: number) {
+  const toMinutes = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 60 + m; };
+  const conflicts = (start: number) => bookings.some(b => b.time && start < toMinutes(b.time) + Number(b.duration) * 60 && start + duration * 60 > toMinutes(b.time));
+  let start = Math.ceil(toMinutes(after) / 30) * 30 + 30;
+  while (start + duration * 60 <= 22 * 60) {
+    if (!conflicts(start)) return { time: `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`, duration };
+    start += 30;
+  }
+  return null;
 }

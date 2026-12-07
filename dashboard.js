@@ -22,6 +22,59 @@ document.addEventListener('DOMContentLoaded', () => {
   const countLabel = document.getElementById('table-count-label');
   const footerSummary = document.getElementById('footer-summary-text');
   const storageBadge = document.getElementById('storage-status-badge');
+  let refreshCourtAvailability = async () => {};
+  const availabilityDate = document.getElementById('dash-availability-date');
+  const availabilityList = document.getElementById('dash-availability-list');
+  if (availabilityDate && availabilityList) {
+    const todayParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    availabilityDate.value = ['year', 'month', 'day'].map(type => todayParts.find(part => part.type === type).value).join('-');
+    const timeLabel = value => new Date(`2000-01-01T${value}:00`).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+    refreshCourtAvailability = async function () {
+      try {
+        const response = await fetch(`/api/availability?date=${encodeURIComponent(availabilityDate.value)}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error('unavailable');
+        const bookings = (await response.json()).bookings || [];
+        const fragment = document.createDocumentFragment();
+        ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].forEach(sport => {
+          const reserved = bookings.filter(booking => booking.sport === sport).sort((a, b) => a.time.localeCompare(b.time));
+          const row = document.createElement('article');
+          row.className = 'dash-court-status';
+          const heading = document.createElement('p');
+          heading.className = `dash-court-status-label${reserved.length ? ' is-booked' : ''}`;
+          const dot = document.createElement('span');
+          dot.className = `availability-dot${reserved.length ? ' is-booked' : ''}`;
+          dot.setAttribute('aria-hidden', 'true');
+          const name = document.createElement('strong');
+          name.textContent = `${sport} Court`;
+          heading.append(dot, name, document.createTextNode(reserved.length ? ' · Reserved' : ' · Available'));
+          row.append(heading);
+          if (reserved.length) {
+            const list = document.createElement('ul');
+            reserved.forEach(booking => {
+              const item = document.createElement('li');
+              const start = Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5));
+              const end = start + Number(booking.duration) * 60;
+              item.textContent = `${timeLabel(booking.time)}–${timeLabel(`${String(Math.floor(end / 60) % 24).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`)} · Reserved`;
+              list.append(item);
+            });
+            row.append(list);
+          } else {
+            const open = document.createElement('p');
+            open.className = 'dash-court-open';
+            open.textContent = 'No reservations';
+            row.append(open);
+          }
+          fragment.append(row);
+        });
+        availabilityList.replaceChildren(fragment);
+      } catch {
+        availabilityList.textContent = 'Schedule unavailable. Refresh to try again.';
+      }
+    };
+    availabilityDate.addEventListener('change', refreshCourtAvailability);
+    refreshCourtAvailability();
+    setInterval(() => { if (!document.hidden) refreshCourtAvailability(); }, 15000);
+  }
 
   // Floating Action Menu
   const floatingMenu = document.getElementById('floating-menu');
@@ -55,6 +108,19 @@ document.addEventListener('DOMContentLoaded', () => {
   const closeNewBtn = document.getElementById('close-new-modal');
   const cancelNewBtn = document.getElementById('cancel-new-modal');
   const newForm = document.getElementById('dash-new-form');
+  const newSport = newForm?.elements.namedItem('sport');
+  const newDate = newForm?.elements.namedItem('date');
+  const newTime = newForm?.elements.namedItem('time');
+  if (newSport && newDate && newTime) {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    newDate.min = ['year', 'month', 'day'].map(type => parts.find(part => part.type === type).value).join('-');
+    const requireSchedule = () => {
+      const needsSlot = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].includes(newSport.value);
+      newDate.required = newTime.required = needsSlot;
+    };
+    newSport.addEventListener('change', requireSchedule);
+    requireSchedule();
+  }
 
   // Assign Modal
   const assignModal = document.getElementById('assign-modal');
@@ -785,7 +851,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const json = await res.json();
       if (json.success) {
-        await Promise.all([loadRequests(), loadStats()]);
+        await Promise.all([loadRequests(), loadStats(), refreshCourtAvailability()]);
       } else {
         alert(json.message || 'Failed to update status');
       }
@@ -802,7 +868,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const json = await res.json();
       if (json.success) {
-        await Promise.all([loadRequests(), loadStats()]);
+        await Promise.all([loadRequests(), loadStats(), refreshCourtAvailability()]);
       } else {
         alert(json.message || 'Failed to delete request');
       }
@@ -830,7 +896,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const json = await res.json();
       if (json.success) {
         assignModal.classList.remove('open');
-        await Promise.all([loadRequests(), loadStats()]);
+        await Promise.all([loadRequests(), loadStats(), refreshCourtAvailability()]);
       } else {
         alert(json.message || 'Update failed');
       }
@@ -845,6 +911,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // New Request Modal Handlers
   const openNew = () => {
     newForm.reset();
+    if (newDate) newDate.value = newDate.min;
+    if (newSport) newSport.dispatchEvent(new Event('change'));
     newModal.classList.add('open');
   };
   const closeNew = () => newModal.classList.remove('open');
@@ -868,7 +936,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const json = await res.json();
       if (json.success) {
         closeNew();
-        await Promise.all([loadRequests(), loadStats()]);
+        await Promise.all([loadRequests(), loadStats(), refreshCourtAvailability()]);
       } else {
         alert(json.message || 'Failed to create request');
       }
