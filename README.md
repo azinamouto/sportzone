@@ -66,10 +66,12 @@ Customers can copy their private tracking link to reopen the receipt on another 
 The latest four receipts are retained in this browser. Treat tracking links as private.
 
 For an existing Supabase deployment, rerun `supabase-schema.sql` before deploying
-this change. It adds `booking_requests.tracking_token_hash` without changing existing
-records. Only newly submitted inquiries receive tracking links; older inquiries
-remain accessible to admins. The public receipt endpoint requires the private token
-and excludes contact information, customer messages, and internal admin notes.
+this change. It installs the atomic court booking function and overlap guard along
+with any missing receipt fields, while preserving existing bookings. Scheduled court
+requests are approved immediately; general inquiries remain pending. Availability
+shows confirmed and completed reservations only. Existing inquiries remain accessible
+to admins. The public receipt endpoint requires the private token and excludes contact
+information, customer messages, and internal admin notes.
 
 ## Preferred payment method
 

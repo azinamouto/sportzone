@@ -48,6 +48,10 @@ export class BookingRequestModel {
     return StorageService.create(data);
   }
 
+  static async createCourtBooking(data: CreateBookingDTO) { return StorageService.createCourtBooking(data); }
+  static async availability(date: string) { return StorageService.getAvailability(date); }
+  static async availabilityRange(fromDate: string, throughDate: string) { return StorageService.getAvailabilityRange(fromDate, throughDate); }
+
   /**
    * Update an existing booking request
    */

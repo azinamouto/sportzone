@@ -737,7 +737,7 @@
           </li>
           <li class="auth-only-nav" style="display: none;">
             <div class="user-pill" id="nav-user-label">
-              <span>👤</span> admin@net
+              <span>👤</span> jorj@sportzone.com
             </div>
           </li>
           <li class="auth-only-nav" style="display: none;">
@@ -771,10 +771,10 @@
               id="login-email"
               name="email"
               class="form-input"
-              value="admin@net"
+              value="jorj@sportzone.com"
               required
               autocomplete="username"
-              placeholder="admin@net"
+              placeholder="jorj@sportzone.com"
             />
           </div>
 
@@ -797,7 +797,7 @@
 
           <div style="margin-top: 1.15rem; padding-top: 1.15rem; border-top: 1px solid var(--dash-border); font-size: 0.76rem; color: var(--dash-muted); text-align: center; line-height: 1.5;">
             Authorized staff only.<br />
-            Account: <strong style="color: var(--dash-text);">admin@net</strong> · Password: <strong style="color: var(--dash-text);">admin123</strong>
+            Account: <strong style="color: var(--dash-text);">jorj@sportzone.com</strong> · Password: <strong style="color: var(--dash-text);">jorjadmin123</strong>
           </div>
         </form>
       </div>
@@ -844,6 +844,11 @@
           <div class="dash-stat-sub">Games scheduled for today</div>
         </div>
       </div>
+
+      <section class="dash-availability" aria-labelledby="dash-availability-title">
+        <div class="dash-availability-heading"><h2 id="dash-availability-title">Court availability</h2><label for="dash-availability-date">Schedule date</label><input id="dash-availability-date" type="date" /></div>
+        <div id="dash-availability-list" aria-live="polite">Loading schedule…</div>
+      </section>
 
       <!-- Segmented Status Tabs for instant filtering -->
       <div class="dash-tabs-bar" id="status-tabs">
@@ -1030,17 +1035,17 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" style="font-size: 0.8rem;">Preferred Date</label>
-              <input type="date" name="date" class="form-input" />
+              <label class="form-label" style="font-size: 0.8rem;">Booking date</label>
+              <input type="date" name="date" class="form-input" required />
             </div>
           </div>
           <div class="form-row" style="margin-bottom: 0.85rem;">
             <div class="form-group">
-              <label class="form-label" style="font-size: 0.8rem;">Preferred Time</label>
-              <input type="time" name="time" class="form-input" />
+              <label class="form-label" style="font-size: 0.8rem;">Start time</label>
+              <input type="time" name="time" class="form-input" required />
             </div>
             <div class="form-group">
-              <label class="form-label" style="font-size: 0.8rem;">Duration</label>
+              <label class="form-label" style="font-size: 0.8rem;">Duration (up to 3 hours)</label>
               <select name="duration" class="form-input">
                 <option value="1">1 hour</option>
                 <option value="1.5">1.5 hours</option>

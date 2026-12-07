@@ -22,6 +22,7 @@ function paymentConflict(error: any) {
 }
 
 export let supabaseClient: SupabaseClient | null = null;
+const SPORT_COURTS = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'] as const;
 if (supabaseUrl && supabaseKey) {
   try {
     supabaseClient = createClient(supabaseUrl, supabaseKey);
@@ -180,6 +181,55 @@ export const StorageService = {
     return items.find(item => item.id === id) || null;
   },
 
+  async getAvailability(date: string) {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.from('booking_requests').select('sport,date,time,duration,status')
+        .in('sport', [...SPORT_COURTS]).eq('date', date).not('time', 'is', null).in('status', ['confirmed', 'completed']);
+      if (error) throw error;
+      return (data || []) as Pick<BookingRequest, 'sport' | 'date' | 'time' | 'duration' | 'status'>[];
+    }
+    return ensureLocalStore().filter(b => b.date === date && !!b.time && SPORT_COURTS.includes(b.sport as any) && ['confirmed', 'completed'].includes(b.status));
+  },
+
+  async getAvailabilityRange(fromDate: string, throughDate: string) {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.from('booking_requests').select('sport,date,time,duration,status')
+        .in('sport', [...SPORT_COURTS]).gte('date', fromDate).lte('date', throughDate).not('time', 'is', null).in('status', ['confirmed', 'completed']);
+      if (error) throw error;
+      return (data || []) as Pick<BookingRequest, 'sport' | 'date' | 'time' | 'duration' | 'status'>[];
+    }
+    return ensureLocalStore().filter(b => !!b.date && b.date >= fromDate && b.date <= throughDate && !!b.time && SPORT_COURTS.includes(b.sport as any) && ['confirmed', 'completed'].includes(b.status));
+  },
+
+  async createCourtBooking(dto: CreateBookingDTO): Promise<{ booking?: BookingRequest; conflict?: boolean }> {
+    const duration = Number(dto.duration);
+    const base = {
+      id: `SZ-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+      tracking_token_hash: dto.tracking_token_hash, name: dto.name.trim(), phone: dto.phone.trim(),
+      email: dto.email?.trim() || undefined, sport: dto.sport, date: dto.date, time: dto.time,
+      duration, message: dto.message?.trim() || undefined, status: 'confirmed' as const, admin_notes: '',
+      court_assigned: `Main ${dto.sport} Court`, estimated_price: calculateEstimatedPrice(dto.sport, duration),
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    } satisfies BookingRequest;
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.rpc('create_court_booking', { p_booking: base });
+      if (error) throw error;
+      if (!data?.success) return { conflict: true };
+      return { booking: data.booking as BookingRequest };
+    }
+    // Serialize local-file bookings within this server process.
+    return withLocalBookingLock(async () => {
+      const items = ensureLocalStore();
+      const start = minutes(dto.time!);
+      const end = start + duration * 60;
+      const conflict = items.some(b => b.sport === dto.sport && b.date === dto.date &&
+        ['confirmed', 'completed'].includes(b.status) && b.time &&
+        start < minutes(b.time) + Number(b.duration) * 60 && end > minutes(b.time));
+      if (conflict) return { conflict: true };
+      items.unshift(base); writeLocalStore(items); return { booking: base };
+    });
+  },
+
   async create(dto: CreateBookingDTO): Promise<BookingRequest> {
     const durationNum = parseFloat(String(dto.duration || 1)) || 1;
     const now = new Date().toISOString();
@@ -219,9 +269,12 @@ export const StorageService = {
           writeLocalStore([data as BookingRequest, ...local]);
           return data as BookingRequest;
         }
-        console.warn('[Sports Zone] Supabase insert failed, storing locally:', error?.message);
+        // When Supabase is configured, never report a local-only inquiry as saved.
+        // Local storage remains available only for explicitly unconfigured development.
+        throw error || new Error('Supabase did not return the saved inquiry.');
       } catch (err) {
         console.warn('[Sports Zone] Supabase insert error:', err);
+        if (supabaseClient) throw err;
       }
     }
 
@@ -262,21 +315,26 @@ export const StorageService = {
         }
       } catch (err) {
         console.warn('[Sports Zone] Supabase update error:', err);
-        if (updates.payment_method !== undefined || (err as any)?.code === 'PAYMENT_CONFLICT') throw err;
+        if (updates.payment_method !== undefined || (err as any)?.code === 'PAYMENT_CONFLICT' || ((err as any)?.code === 'P0001' && /Court is already reserved/i.test((err as any)?.message || ''))) throw err;
       }
     }
 
-    const items = ensureLocalStore();
-    const idx = items.findIndex(item => item.id === id);
-    if (idx === -1) return null;
-
-    items[idx] = {
-      ...items[idx],
-      ...updates,
-      updated_at: now,
-    };
-    writeLocalStore(items);
-    return items[idx];
+    return withLocalBookingLock(async () => {
+      const items = ensureLocalStore();
+      const idx = items.findIndex(item => item.id === id);
+      if (idx === -1) return null;
+      const updated = { ...items[idx], ...updates, updated_at: now };
+      if (['confirmed', 'completed'].includes(updated.status) && updated.time && updated.date && SPORT_COURTS.includes(updated.sport as any)) {
+        const start = minutes(updated.time), end = start + Number(updated.duration) * 60;
+        const conflict = items.some((booking, index) => index !== idx && booking.sport === updated.sport && booking.date === updated.date &&
+          ['confirmed', 'completed'].includes(booking.status) && booking.time &&
+          start < minutes(booking.time) + Number(booking.duration) * 60 && end > minutes(booking.time));
+        if (conflict) throw Object.assign(new Error('Court is already reserved for this time.'), { code: 'COURT_CONFLICT' });
+      }
+      items[idx] = updated;
+      writeLocalStore(items);
+      return items[idx];
+    });
   },
 
   async delete(id: string): Promise<boolean> {
@@ -308,3 +366,13 @@ export const StorageService = {
     return true;
   },
 };
+
+function minutes(value: string) { const [h, m] = value.split(':').map(Number); return h * 60 + m; }
+let localBookingQueue = Promise.resolve();
+async function withLocalBookingLock<T>(work: () => Promise<T>): Promise<T> {
+  let release!: () => void;
+  const previous = localBookingQueue;
+  localBookingQueue = new Promise<void>(resolve => { release = resolve; });
+  await previous;
+  try { return await work(); } finally { release(); }
+}
