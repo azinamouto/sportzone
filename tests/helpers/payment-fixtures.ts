@@ -7,6 +7,7 @@ import { PayMongo } from '../../server/payments/paymongo.ts';
 import { PaymentError, type Payment, type CheckoutMethod } from '../../server/payments/types.ts';
 
 export const receiptToken = 'a'.repeat(64);
+let seededDay = 0;
 export class SqlTestStore extends PaymentStore {
   pg = new PGlite();
   async init() {
@@ -23,9 +24,10 @@ export class SqlTestStore extends PaymentStore {
     catch (error: any) { throw new PaymentError(409, error.message); }
   }
   async seed(id = 'SZ-TEST', status = 'confirmed', sport = 'Basketball', duration = 1.5) {
+    const date = `2026-11-${String(++seededDay).padStart(2, '0')}`;
     await this.pg.query(`insert into booking_requests(id,name,phone,email,sport,duration,status,tracking_token_hash,date,time)
-      values($1,'Test Customer','09171234567','test@example.invalid',$2,$3,$4,$5,'2026-11-01','18:00')`,
-    [id,sport,duration,status,createHash('sha256').update(receiptToken).digest('hex')]);
+      values($1,'Test Customer','09171234567','test@example.invalid',$2,$3,$4,$5,$6,'18:00')`,
+    [id,sport,duration,status,createHash('sha256').update(receiptToken).digest('hex'),date]);
     return this.booking(id);
   }
   booking(id: string) { return this.one('select to_jsonb(b) as data from booking_requests b where id=$1', [id]); }

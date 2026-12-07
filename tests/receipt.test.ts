@@ -103,7 +103,8 @@ test('private receipts follow admin decisions without exposing customer or admin
     const submit = (phone: unknown = '09171234567') => fetch(`${base}/requests`, {
       method: 'POST', headers: jsonHeaders,
       body: JSON.stringify({ name: 'Customer', phone, email: 'customer@test.invalid',
-        sport: 'Basketball', message: 'Private customer message', tracking_token_hash: 'forged' }),
+        sport: 'General Inquiry', date: '2099-01-01', time: '18:00', duration: 1,
+        message: 'Private customer message', tracking_token_hash: 'forged' }),
     });
     for (const invalid of ['', '0917123456', '091712345678', '0917123456a', '+9171234567', '0917 1234567', '091712345.7', '09171234567\n', 9171234567, null]) {
       const rejected = await submit(invalid);
@@ -141,12 +142,14 @@ test('private receipts follow admin decisions without exposing customer or admin
     for (const status of ['confirmed', 'rejected', 'completed', 'pending']) {
       const updated = await fetch(`${base}/requests/${data.id}`, {
         method: 'PATCH', headers: { ...jsonHeaders, Authorization: `Bearer ${admin.token}` },
-        body: JSON.stringify({ status, court_assigned: 'Court 1', admin_notes: 'Still private' }),
+        body: JSON.stringify({ status, court_assigned: 'Court 1', admin_notes: 'Still private', decline_reason: status === 'rejected' ? 'The requested hour is unavailable.' : undefined }),
       });
       assert.equal(updated.status, 200);
       const current = (await (await fetch(url, { headers })).json()).data;
       assert.equal(current.status, status);
       assert.equal(current.court_assigned, 'Court 1');
+      if (status === 'rejected') assert.equal(current.decline_reason, 'The requested hour is unavailable.');
+      else assert.equal(current.decline_reason, null);
       assert.equal(current.admin_notes, undefined);
     }
     Model.find = async () => { throw new Error('Storage offline'); };

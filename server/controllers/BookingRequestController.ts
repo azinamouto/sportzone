@@ -88,16 +88,23 @@ export class BookingRequestController {
           errors: { sport: ['Please select a sport or facility.'] },
         });
       }
+      if (!['Basketball', 'Badminton', 'Volleyball', 'Pickleball', 'General Inquiry'].includes(sport)) {
+        return res.status(422).json({ success: false, errors: { sport: ['Choose a valid court or general inquiry.'] } });
+      }
 
       const courtSports = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'];
       const isCourtBooking = courtSports.includes(sport);
       const durationNum = Number(duration || 1);
       const dateIsValid = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date;
       const timeIsValid = typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
-      const endsWithinDay = timeIsValid && Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) + durationNum * 60 <= 1440;
+      const startMinutes = timeIsValid ? Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)) : 0;
+      const weekend = dateIsValid && [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+      const opensAt = weekend ? 330 : 360;
+      const closesAt = weekend ? 1350 : 1320;
+      const withinBusinessHours = timeIsValid && startMinutes >= opensAt && startMinutes + durationNum * 60 <= closesAt;
       const todayManila = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-      if (isCourtBooking && (!dateIsValid || date < todayManila || !timeIsValid || !Number.isFinite(durationNum) || durationNum <= 0 || durationNum > 3 || !endsWithinDay)) {
-        return res.status(422).json({ success: false, errors: { date: ['Choose a date, start time, and booking duration of up to 3 hours.'] } });
+      if (isCourtBooking && (!dateIsValid || date < todayManila || !timeIsValid || !['00', '30'].includes(time.slice(3, 5)) || !Number.isFinite(durationNum) || durationNum <= 0 || durationNum > 3 || !withinBusinessHours)) {
+        return res.status(422).json({ success: false, errors: { date: ['Choose a future date and a 30-minute start time within opening hours. Court bookings may last up to 3 hours.'] } });
       }
 
       const dto: CreateBookingDTO = {
@@ -122,11 +129,11 @@ export class BookingRequestController {
         try { schedule = await BookingRequestModel.availabilityRange(date, lastDate); }
         catch (availabilityError) { availabilityLookupFailed = true; console.error('[BookingRequestController.store] next-slot lookup failed:', availabilityError); }
         let nextAvailable: { date: string; time: string; duration: number } | null = null;
-        for (let offset = 0; offset <= 90 && !nextAvailable; offset++) {
+        for (let offset = 0; !availabilityLookupFailed && offset <= 90 && !nextAvailable; offset++) {
           const slotDate = new Date(startDate.getTime() + offset * 86400000).toISOString().slice(0, 10);
           const booked = schedule.filter(b => b.sport === sport && b.date === slotDate);
           const after = offset === 0 ? time : '05:30';
-          const free = nextFreeSlot(booked, after, durationNum);
+          const free = nextFreeSlot(booked, after, durationNum, slotDate);
           if (free) nextAvailable = { date: slotDate, time: free.time, duration: durationNum };
         }
         return res.status(409).json({ success: false, conflict: true, message: 'That court is already reserved for the selected time.', next_available: nextAvailable, availability_lookup_failed: availabilityLookupFailed });
@@ -161,9 +168,30 @@ export class BookingRequestController {
       return res.json({ success: true, data: {
         id, sport, date, time, duration, status, court_assigned, created_at, updated_at,
         payment_method: payment_method || null,
+        decline_reason: status === 'rejected' ? request.decline_reason || 'The venue could not accommodate the requested booking.' : null,
       } });
     } catch {
       return res.status(503).json({ success: false, message: 'Status unavailable. Please try again.' });
+    }
+  }
+
+  /** Customers can release an active reservation using their private receipt token. */
+  static async cancel(req: Request, res: Response) {
+    try {
+      const request = await findPrivateReceipt(req);
+      if (!request) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+      if (request.status === 'completed' || request.status === 'rejected') {
+        return res.status(409).json({ success: false, message: 'This inquiry is already closed.' });
+      }
+      const updated = await BookingRequestModel.update(request.id, {
+        status: 'rejected', decline_reason: 'Cancelled by customer.',
+      });
+      if (!updated) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+      return res.json({ success: true, data: { id: updated.id, status: updated.status, decline_reason: updated.decline_reason } });
+    } catch (error: any) {
+      if (error?.code === 'PAYMENT_CONFLICT') return res.status(409).json({ success: false, message: error.message });
+      console.error('[BookingRequestController.cancel] error:', error);
+      return res.status(503).json({ success: false, message: 'Unable to cancel this booking. Please contact the venue.' });
     }
   }
 
@@ -226,7 +254,7 @@ export class BookingRequestController {
   static async update(req: Request, res: Response) {
     try {
       const { id } = req.params;
-      const { status, admin_notes, court_assigned } = req.body;
+      const { status, admin_notes, court_assigned, decline_reason } = req.body;
 
       const validStatuses: BookingStatus[] = ['pending', 'confirmed', 'rejected', 'completed'];
       if (status && !validStatuses.includes(status)) {
@@ -240,6 +268,12 @@ export class BookingRequestController {
       if (status) updates.status = status;
       if (admin_notes !== undefined) updates.admin_notes = admin_notes;
       if (court_assigned !== undefined) updates.court_assigned = court_assigned;
+      if (decline_reason !== undefined && (typeof decline_reason !== 'string' || decline_reason.trim().length > 500)) {
+        return res.status(422).json({ success: false, errors: { decline_reason: ['The customer-facing reason must be 500 characters or fewer.'] } });
+      }
+      if (status === 'rejected') updates.decline_reason = typeof decline_reason === 'string' && decline_reason.trim()
+        ? decline_reason.trim() : 'The venue could not accommodate the requested booking.';
+      else if (status) updates.decline_reason = '';
 
       const updated = await BookingRequestModel.update(id, updates);
 
@@ -317,11 +351,14 @@ export class BookingRequestController {
   }
 }
 
-function nextFreeSlot(bookings: Array<{ time?: string; duration: number }>, after: string, duration: number) {
+function nextFreeSlot(bookings: Array<{ time?: string; duration: number }>, after: string, duration: number, date: string) {
   const toMinutes = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 60 + m; };
   const conflicts = (start: number) => bookings.some(b => b.time && start < toMinutes(b.time) + Number(b.duration) * 60 && start + duration * 60 > toMinutes(b.time));
-  let start = Math.ceil(toMinutes(after) / 30) * 30 + 30;
-  while (start + duration * 60 <= 22 * 60) {
+  const weekend = [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+  const opening = weekend ? 5 * 60 + 30 : 6 * 60;
+  const closing = weekend ? 22 * 60 + 30 : 22 * 60;
+  let start = Math.max(opening, Math.ceil(toMinutes(after) / 30) * 30);
+  while (start + duration * 60 <= closing) {
     if (!conflicts(start)) return { time: `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`, duration };
     start += 30;
   }

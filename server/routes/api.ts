@@ -17,6 +17,7 @@ router.post('/auth/logout', AuthController.logout);
 router.post('/requests', BookingRequestController.store);
 router.get('/availability', BookingRequestController.availability);
 router.get('/requests/:id/receipt', BookingRequestController.receipt);
+router.post('/requests/:id/cancel', BookingRequestController.cancel);
 router.patch('/requests/:id/payment-method', BookingRequestController.paymentMethod);
 
 /**

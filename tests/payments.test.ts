@@ -171,7 +171,7 @@ test('checkout lifecycle uses transactional SQL, private tokens, signed events a
     assert.equal((await store.find(recovery.id)).status,'paid');
     gateway.loseCreateResponse = false;
 
-    for (const [id,sport,duration] of [['SZ-NO-RATE','General Inquiry',1],['SZ-DURATION','Basketball',-1],['SZ-FRACTION','Basketball',1.1]] as const) {
+    for (const [id,sport,duration] of [['SZ-NO-RATE','General Inquiry',1],['SZ-DURATION','General Inquiry',-1],['SZ-FRACTION','Basketball',1.1]] as const) {
       await store.seed(id,'confirmed',sport,duration);
       await assert.rejects(service.start(id,receiptToken,'cash'));
     }

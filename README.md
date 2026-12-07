@@ -1,10 +1,12 @@
 # Sports Zone
 
 ## Local dashboard
+ test mode
 
+developed by George
 ```sh
 bun install
-npm run dev
+bun run dev
 ```
 
 Open http://localhost:3000/ or http://localhost:3000/dashboard (`/admin` is an alias).
@@ -54,7 +56,7 @@ after writing bookings to temporary files. Admin sessions expire after eight hou
 logout revokes them across instances. Expired session rows can be removed periodically
 with `delete from public.admin_sessions where expires_at < now();`.
 
-Validation: `npm run build`, `npm run lint`, and `npm test`.
+Validation: `bun run build`, `bun run lint`, and `bun run test`.
 
 ## Customer inquiry receipts
 
@@ -72,6 +74,11 @@ requests are approved immediately; general inquiries remain pending. Availabilit
 shows confirmed and completed reservations only. Existing inquiries remain accessible
 to admins. The public receipt endpoint requires the private token and excludes contact
 information, customer messages, and internal admin notes.
+
+For the customer cancellation and decline reason fields, run
+`migrations/20261207_decline_reason.sql` before deploying, or rerun the updated
+`supabase-schema.sql` in the SQL Editor. The schema also enforces the venue's posted
+weekday and weekend opening hours for new scheduled bookings.
 
 ## Preferred payment method
 

@@ -11,6 +11,7 @@ export function createReceiptTracker() {
   const historyPanel = document.getElementById('recent-inquiries-container');
   const refresh = document.getElementById('receipt-refresh');
   const copy = document.getElementById('receipt-copy');
+  const cancel = document.getElementById('receipt-cancel');
   const key = 'sportszone_receipts';
   const labels = { pending: 'Pending', confirmed: 'Confirmed', rejected: 'Declined', completed: 'Completed' };
   const messages = {
@@ -49,6 +50,10 @@ export function createReceiptTracker() {
   function render() {
     const receipt = receipts.find(item => item.id === activeId);
     panel.hidden = !receipt;
+    if (cancel) {
+      cancel.hidden = !receipt || !['pending', 'confirmed'].includes(receipt.status);
+      cancel.textContent = receipt?.sport === 'General Inquiry' ? 'Cancel inquiry' : 'Cancel booking';
+    }
     paymentChooser.setReceipt(receipt);
     historyPanel.hidden = receipts.length < 2;
     const existingButtons = new Map([...history.children].map(button => [button.dataset.receiptId, button]));
@@ -90,7 +95,7 @@ export function createReceiptTracker() {
       ? (receipt.status ? `Last known: ${labels[receipt.status]}` : 'Status unavailable')
       : labels[receipt.status] || 'Checking status…';
     const message = document.createElement('p');
-    message.textContent = errors.get(receipt.id) || messages[receipt.status] || 'Loading your receipt.';
+    message.textContent = errors.get(receipt.id) || (receipt.status === 'rejected' && receipt.decline_reason) || messages[receipt.status] || 'Loading your receipt.';
     const details = document.createElement('dl');
     const fields = [['Reference', receipt.id]];
     fields.push(['Payment method', paymentMethodLabel(receipt.payment_method)]);
@@ -123,9 +128,15 @@ export function createReceiptTracker() {
           headers: { 'X-Receipt-Token': receipt.token }, cache: 'no-store',
           signal: AbortSignal.timeout(10000),
         });
-        if (!response.ok) throw new Error(response.status === 404
-          ? 'Receipt unavailable. Check your tracking link or contact us.'
-          : 'Unable to update. Retrying automatically.');
+        if (!response.ok) {
+          if (response.status === 404) {
+            // A missing receipt cannot safely display a cached decision as current.
+            receipt.status = undefined;
+            receipt.decline_reason = undefined;
+            throw new Error('Receipt unavailable. Check your tracking link or contact us.');
+          }
+          throw new Error('Unable to update. Retrying automatically.');
+        }
         const result = await response.json();
         if (!result.success || !Object.hasOwn(labels, result.data?.status)) throw new Error('Unable to update. Retrying automatically.');
         // Do not restore receipts cleared while a request was in flight.
@@ -168,6 +179,28 @@ export function createReceiptTracker() {
     check();
   }
   refresh.addEventListener('click', check);
+  cancel?.addEventListener('click', async () => {
+    const receipt = receipts.find(item => item.id === activeId);
+    if (!receipt || cancel.disabled || !confirm('Cancel this inquiry? The reserved time will become available again.')) return;
+    cancel.disabled = true;
+    try {
+      const response = await fetch(`/api/requests/${encodeURIComponent(receipt.id)}/cancel`, {
+        method: 'POST', headers: { 'X-Receipt-Token': receipt.token }, cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Unable to cancel this inquiry.');
+      Object.assign(receipt, result.data);
+      errors.delete(receipt.id);
+      persist();
+      render();
+      notice.textContent = 'Inquiry cancelled. The requested time is available again.';
+      await check();
+    } catch (error) {
+      notice.textContent = error.message || 'Unable to cancel this inquiry. Please contact the venue.';
+    } finally {
+      cancel.disabled = false;
+    }
+  });
   copy.addEventListener('click', async () => {
     const receipt = receipts.find(item => item.id === activeId);
     if (!receipt) return;

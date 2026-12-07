@@ -45,67 +45,14 @@ function ensureLocalStore(): BookingRequest[] {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
     if (!fs.existsSync(DATA_FILE)) {
-      const initialSeed: BookingRequest[] = [
-        {
-          id: 'SZ-2026-101',
-          name: 'Mark Jason Amores',
-          phone: '0917 555 8891',
-          email: 'mark.amores@gmail.com',
-          sport: 'Basketball',
-          date: '2026-10-15',
-          time: '18:00',
-          duration: 2,
-          message: 'Full court booking for Purok 2 inter-barangay practice. We need 1 practice ball.',
-          status: 'confirmed',
-          admin_notes: 'Court 1 assigned. Ball rental included.',
-          court_assigned: 'Main Basketball Court',
-          estimated_price: 700,
-          created_at: new Date(Date.now() - 3600000 * 24).toISOString(),
-          updated_at: new Date(Date.now() - 3600000 * 20).toISOString(),
-        },
-        {
-          id: 'SZ-2026-102',
-          name: 'Clarisse Torcino',
-          phone: '0928 441 2309',
-          email: 'clarisse.t@yahoo.com',
-          sport: 'Badminton',
-          date: '2026-10-16',
-          time: '16:00',
-          duration: 1.5,
-          message: 'Badminton doubles friendly match. Looking for Court A if possible.',
-          status: 'pending',
-          admin_notes: '',
-          court_assigned: '',
-          estimated_price: 360,
-          created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-          updated_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-        },
-        {
-          id: 'SZ-2026-103',
-          name: 'Coach Dave Labrada',
-          phone: '0939 123 9081',
-          email: 'dave.labrada@gmail.com',
-          sport: 'Volleyball',
-          date: '2026-10-18',
-          time: '15:30',
-          duration: 2,
-          message: 'Talibon Youth Club weekend training session with 14 players.',
-          status: 'pending',
-          admin_notes: '',
-          court_assigned: '',
-          estimated_price: 600,
-          created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-          updated_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-        },
-      ];
-      fs.writeFileSync(DATA_FILE, JSON.stringify(initialSeed, null, 2), 'utf-8');
-      return initialSeed;
+      fs.writeFileSync(DATA_FILE, '[]', 'utf-8');
+      return [];
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     return JSON.parse(raw);
   } catch (error) {
     console.error('[Sports Zone] Error reading local store:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -152,9 +99,10 @@ export const StorageService = {
         if (!error && data) {
           return data as BookingRequest[];
         }
-        console.warn('[Sports Zone] Supabase select failed, falling back to local store:', error?.message);
+        throw error || new Error('Supabase did not return booking requests.');
       } catch (err) {
-        console.warn('[Sports Zone] Supabase error:', err);
+        console.warn('[Sports Zone] Supabase select error:', err);
+        throw err;
       }
     }
     const items = ensureLocalStore();
@@ -170,11 +118,11 @@ export const StorageService = {
           .eq('id', id)
           .maybeSingle();
 
-        if (!error) {
-          return data as BookingRequest | null;
-        }
+        if (error) throw error;
+        return data as BookingRequest | null;
       } catch (err) {
         console.warn('[Sports Zone] Supabase getById error:', err);
+        throw err;
       }
     }
     const items = ensureLocalStore();
@@ -207,7 +155,7 @@ export const StorageService = {
       id: `SZ-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
       tracking_token_hash: dto.tracking_token_hash, name: dto.name.trim(), phone: dto.phone.trim(),
       email: dto.email?.trim() || undefined, sport: dto.sport, date: dto.date, time: dto.time,
-      duration, message: dto.message?.trim() || undefined, status: 'confirmed' as const, admin_notes: '',
+      duration, message: dto.message?.trim() || undefined, status: 'confirmed' as const, admin_notes: '', decline_reason: '',
       court_assigned: `Main ${dto.sport} Court`, estimated_price: calculateEstimatedPrice(dto.sport, duration),
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
     } satisfies BookingRequest;
@@ -263,10 +211,6 @@ export const StorageService = {
           .single();
 
         if (!error && data) {
-          // Also sync to local store for offline redundancy
-          if (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true') return data as BookingRequest;
-          const local = ensureLocalStore();
-          writeLocalStore([data as BookingRequest, ...local]);
           return data as BookingRequest;
         }
         // When Supabase is configured, never report a local-only inquiry as saved.
@@ -301,21 +245,12 @@ export const StorageService = {
 
         if (!error && !data) return null;
         if (error) paymentConflict(error);
-        // A payment preference must stay in the same store as its inquiry.
-        if (error && updates.payment_method !== undefined) throw error;
         if (!error && data) {
-          if (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true') return data as BookingRequest;
-          const local = ensureLocalStore();
-          const idx = local.findIndex(item => item.id === id);
-          if (idx !== -1) {
-            local[idx] = data as BookingRequest;
-            writeLocalStore(local);
-          }
           return data as BookingRequest;
         }
       } catch (err) {
         console.warn('[Sports Zone] Supabase update error:', err);
-        if (updates.payment_method !== undefined || (err as any)?.code === 'PAYMENT_CONFLICT' || ((err as any)?.code === 'P0001' && /Court is already reserved/i.test((err as any)?.message || ''))) throw err;
+        throw err;
       }
     }
 
@@ -340,22 +275,18 @@ export const StorageService = {
   async delete(id: string): Promise<boolean> {
     if (supabaseClient) {
       try {
-        const { error } = await supabaseClient
+        const { data, error } = await supabaseClient
           .from('booking_requests')
           .delete()
-          .eq('id', id);
+          .eq('id', id)
+          .select('id');
 
         if (error) paymentConflict(error);
 
-        if (!error) {
-          if (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true') return true;
-          const local = ensureLocalStore();
-          writeLocalStore(local.filter(item => item.id !== id));
-          return true;
-        }
+        if (!error) return !!data?.length;
       } catch (err) {
         console.warn('[Sports Zone] Supabase delete error:', err);
-        if ((err as any)?.code === 'PAYMENT_CONFLICT') throw err;
+        throw err;
       }
     }
 
