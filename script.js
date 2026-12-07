@@ -71,10 +71,10 @@ document.addEventListener('DOMContentLoaded', () => {
     button.addEventListener('click', () => chooseSport(button.dataset.sport));
   });
   const specs = {
-    Basketball: ['Full and half court layouts with shock-absorbing flooring, breakaway rims, and LED lighting for evening games.', '₱250 – ₱400 / hour'],
-    Badminton: ['One regulation vinyl court with anti-glare lighting. Rackets and shuttlecocks are available to rent.', '₱180 – ₱300 / hour'],
-    Volleyball: ['Indoor court with adjustable net heights for men, women, and mixed tournaments, plus safety boundary margins.', '₱200 – ₱350 / hour'],
-    Pickleball: ['Non-slip playing surface, regulation net, and marked kitchen zone. Rental paddles and balls available.', '₱150 – ₱250 / hour']
+    Basketball: ['Full and half court layouts with shock-absorbing flooring, breakaway rims, and LED lighting for evening games.', '₱350 / hour'],
+    Badminton: ['One regulation vinyl court with anti-glare lighting. Rackets and shuttlecocks are available to rent.', '₱240 / hour'],
+    Volleyball: ['Indoor court with adjustable net heights for men, women, and mixed tournaments, plus safety boundary margins.', '₱300 / hour'],
+    Pickleball: ['Non-slip playing surface, regulation net, and marked kitchen zone. Rental paddles and balls available.', '₱200 / hour']
   };
   const gallery = [...document.querySelectorAll('.gallery-item')];
   const info = document.getElementById('sport-info-box');
@@ -292,11 +292,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('filter-status').textContent = button.dataset.filter === 'All courts' ? 'Showing all four courts.' : `Showing ${button.dataset.filter}.`;
   }));
 
-  const rates = { Basketball: [250, 400], Badminton: [180, 300], Volleyball: [200, 350], Pickleball: [150, 250] };
+  const rates = { Basketball: 350, Badminton: 240, Volleyball: 300, Pickleball: 200 };
   function updateSession() {
     const sport = dropdown.value;
     const hours = Number(duration.value);
-    const range = rates[sport];
+    const hourlyRate = rates[sport];
     document.getElementById('session-sport').textContent = sport || 'Choose your court';
     const parts = [`${hours} ${hours === 1 ? 'hour' : 'hours'}`];
     if (dateInput.value) {
@@ -309,7 +309,7 @@ document.addEventListener('DOMContentLoaded', () => {
       parts.push(`${time.value}–${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`);
     }
     document.getElementById('session-detail').textContent = sport ? parts.join(' · ') : 'Select a sport and duration to see an estimate.';
-    document.getElementById('session-price').textContent = range ? `₱${(range[0] * hours).toLocaleString('en-PH')} – ₱${(range[1] * hours).toLocaleString('en-PH')}` : 'Let’s make time to play.';
+    document.getElementById('session-price').textContent = hourlyRate ? `₱${(hourlyRate * hours).toLocaleString('en-PH')}` : 'Let’s make time to play.';
   }
   [dropdown, duration, dateInput, time].forEach(input => input.addEventListener('change', () => {
     updateSession();
