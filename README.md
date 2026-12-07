@@ -1,5 +1,7 @@
 # Sports Zone
 
+<!-- Contributor smoke test: README comment update. -->
+
 ## Local dashboard
 
 ```sh
