@@ -146,6 +146,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const assignStatus = document.getElementById('assign-status');
   const assignCourt = document.getElementById('assign-court');
   const assignNotes = document.getElementById('assign-notes');
+  const assignEnquirerMessage = document.getElementById('assign-enquirer-message');
+  const assignNotificationId = document.getElementById('assign-notification-id');
+  const assignDeliveryStatus = document.getElementById('assign-delivery-status');
+  const assignDeliveryLines = document.getElementById('assign-delivery-lines');
+  let assignFormEdited = false;
+  let assignDeliveryBusy = false;
   let activeAssignRequest = null;
   const assignTitle = document.getElementById('assign-modal-title');
 
@@ -793,6 +799,10 @@ document.addEventListener('DOMContentLoaded', () => {
   function openAssignModal(req) {
     activeAssignRequest = req;
     assignReqId.value = req.id;
+    assignNotificationId.value = crypto.randomUUID();
+    assignEnquirerMessage.value = '';
+    assignFormEdited = false;
+    clearAssignDeliveryStatus();
     assignStatus.value = req.status;
     const expectedCourt = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'].includes(req.sport) ? `Main ${req.sport} Court` : '';
     assignCourt.replaceChildren(new Option('No court assigned', ''));
@@ -807,7 +817,95 @@ document.addEventListener('DOMContentLoaded', () => {
     assignNotes.value = req.admin_notes || '';
     assignTitle.textContent = `Court Assignment · ${req.id}`;
     assignModal.classList.add('open');
+    loadLatestAssignReceipt(req.id);
   }
+
+  function clearAssignDeliveryStatus() {
+    assignDeliveryStatus.hidden = true;
+    assignDeliveryLines.replaceChildren();
+  }
+
+  function showAssignDeliveryError(message) {
+    assignDeliveryLines.replaceChildren();
+    const line = document.createElement('p');
+    line.style.margin = '0';
+    line.textContent = message;
+    assignDeliveryLines.append(line);
+    assignDeliveryStatus.hidden = false;
+  }
+
+  function renderAssignDelivery(receipt) {
+    assignDeliveryLines.replaceChildren();
+    for (const [channel, label] of [['sms', 'Text'], ['email', 'Email']]) {
+      const delivery = receipt[channel];
+      const line = document.createElement('div');
+      line.style.display = 'flex';
+      line.style.alignItems = 'center';
+      line.style.justifyContent = 'space-between';
+      line.style.flexWrap = 'wrap';
+      line.style.gap = '0.5rem';
+      const description = document.createElement('span');
+      const stateLabels = { sent: 'Sent', pending: 'Waiting to send', sending: 'Sending…', failed: 'Failed', skipped: 'Not sent', unknown: 'Needs provider check' };
+      description.textContent = `${label}: ${stateLabels[delivery.status] || 'Status unavailable'}${delivery.error ? ` — ${delivery.error}` : ''}`;
+      line.append(description);
+      if (delivery.status === 'failed' && delivery.can_retry) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn btn-secondary btn-sm';
+        retry.style.minHeight = '30px';
+        retry.textContent = `Retry ${label.toLowerCase()}`;
+        retry.dataset.retryChannel = channel;
+        retry.dataset.receiptId = receipt.id;
+        retry.disabled = assignDeliveryBusy;
+        line.append(retry);
+      }
+      assignDeliveryLines.append(line);
+    }
+    assignDeliveryStatus.hidden = false;
+  }
+
+  async function loadLatestAssignReceipt(id) {
+    const formId = assignNotificationId.value;
+    try {
+      const response = await fetch(`/api/requests/${encodeURIComponent(id)}/notifications/latest`, { headers: getAuthHeaders() });
+      if (!response.ok) return;
+      const json = await response.json();
+      if (assignReqId.value !== id || assignNotificationId.value !== formId || !json.data) return;
+      if (!assignFormEdited) assignEnquirerMessage.value = json.data.message_to_enquirer || '';
+      renderAssignDelivery(json.data);
+    } catch { /* Notification history is optional until a receipt has been sent. */ }
+  }
+
+  assignForm.addEventListener('input', () => {
+    assignFormEdited = true;
+    assignNotificationId.value = crypto.randomUUID();
+    clearAssignDeliveryStatus();
+  });
+  assignForm.addEventListener('change', () => {
+    assignFormEdited = true;
+    assignNotificationId.value = crypto.randomUUID();
+    clearAssignDeliveryStatus();
+  });
+
+  assignDeliveryStatus.addEventListener('click', async event => {
+    const button = event.target.closest('[data-retry-channel]');
+    if (!button || assignDeliveryBusy) return;
+    assignDeliveryBusy = true;
+    button.disabled = true;
+    try {
+      const response = await fetch(`/api/requests/${encodeURIComponent(assignReqId.value)}/notifications/${encodeURIComponent(button.dataset.receiptId)}/${button.dataset.retryChannel}/retry`, {
+        method: 'POST', headers: getAuthHeaders(),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success) throw new Error(json.message || `Could not retry ${button.dataset.retryChannel}.`);
+      renderAssignDelivery(json.data);
+    } catch (error) {
+      showAssignDeliveryError(error.message || 'The message could not be retried. Check its provider status before trying again.');
+    } finally {
+      assignDeliveryBusy = false;
+      assignDeliveryLines.querySelectorAll('[data-retry-channel]').forEach(retry => { retry.disabled = false; });
+    }
+  });
 
   if (closeDetailBtn) {
     closeDetailBtn.addEventListener('click', () => detailModal.classList.remove('open'));
@@ -921,6 +1019,8 @@ document.addEventListener('DOMContentLoaded', () => {
       status: assignStatus.value,
       court_assigned: assignCourt.value.trim(),
       admin_notes: assignNotes.value.trim(),
+      message_to_enquirer: assignEnquirerMessage.value,
+      notification_id: assignNotificationId.value,
     };
     if (['rejected', 'cancelled'].includes(payload.status)) {
       const fallbackReason = payload.status === 'cancelled' ? 'The booking was cancelled by the venue.' : 'The requested schedule is unavailable.';
@@ -930,6 +1030,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const submitButton = assignForm.querySelector('button[type="submit"]');
     submitButton.disabled = true;
+    submitButton.textContent = 'Saving & sending…';
 
     try {
       const res = await fetch(`/api/requests/${id}`, {
@@ -945,7 +1046,10 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       if (json.success) {
-        assignModal.classList.remove('open');
+        activeAssignRequest = json.data;
+        if (json.notification) renderAssignDelivery(json.notification);
+        else if (json.notification_error) showAssignDeliveryError(json.notification_error);
+        else showAssignDeliveryError('The booking was saved, but message delivery status was not returned. Refresh this form to check it.');
         await Promise.all([loadRequests(), loadStats(), refreshCourtAvailability()]);
       } else {
         let message = json.message || 'Database update failed. Please try again.';
@@ -960,6 +1064,7 @@ document.addEventListener('DOMContentLoaded', () => {
       alert('Could not reach the booking service. Check your connection and try again.');
     } finally {
       submitButton.disabled = false;
+      submitButton.textContent = 'Update Request';
     }
   });
 

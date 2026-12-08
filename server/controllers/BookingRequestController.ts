@@ -4,6 +4,10 @@ import { BookingRequestModel } from '../models/BookingRequest.ts';
 import { CreateBookingDTO, UpdateBookingDTO, BookingStatus } from '../types/booking.ts';
 import type { PaymentMethod } from '../types/booking.ts';
 import { PAYMENT_METHODS } from '../../payment-methods.js';
+import { BookingReceiptService } from '../notifications/BookingReceiptService.ts';
+
+const bookingReceipts = new BookingReceiptService();
+const RECEIPT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 async function findPrivateReceipt(req: Request) {
   const token = req.get('X-Receipt-Token') || '';
@@ -255,7 +259,14 @@ export class BookingRequestController {
     let current: Awaited<ReturnType<typeof BookingRequestModel.find>> = null;
     try {
       const { id } = req.params;
-      const { status, admin_notes, court_assigned, decline_reason } = req.body;
+      const { status, admin_notes, court_assigned, decline_reason, notification_id, message_to_enquirer } = req.body;
+
+      if (notification_id !== undefined && (typeof notification_id !== 'string' || !RECEIPT_ID.test(notification_id))) {
+        return res.status(422).json({ success: false, message: 'Refresh the assignment form and try again.' });
+      }
+      if (notification_id !== undefined && (typeof message_to_enquirer !== 'string' || message_to_enquirer.length > 1200)) {
+        return res.status(422).json({ success: false, message: 'Message to Enquirer must be 1,200 characters or fewer.' });
+      }
 
       const validStatuses: BookingStatus[] = ['pending', 'confirmed', 'rejected', 'completed', 'cancelled'];
       if (status !== undefined && (typeof status !== 'string' || !validStatuses.includes(status as BookingStatus))) {
@@ -304,10 +315,25 @@ export class BookingRequestController {
         });
       }
 
+      let notification = null;
+      let notification_error: string | undefined;
+      if (notification_id) {
+        try {
+          await bookingReceipts.create(updated, notification_id, message_to_enquirer);
+          notification = await bookingReceipts.sendPending(notification_id, id);
+        } catch (receiptError: any) {
+          notification_error = receiptError?.status === 409 ? receiptError.message
+            : receiptError?.message === 'Receipt delivery status is unavailable.' ? receiptError.message
+            : 'The booking was saved, but its receipt could not be queued. Check the notification setup and try again.';
+        }
+      }
+
       return res.status(200).json({
         success: true,
         message: `Booking request marked as ${updated.status}`,
         data: updated,
+        ...(notification ? { notification } : {}),
+        ...(notification_error ? { notification_error } : {}),
       });
     } catch (error: any) {
       if (error?.code === 'PAYMENT_CONFLICT') return res.status(409).json({ success: false, message: error.message });
@@ -334,6 +360,32 @@ export class BookingRequestController {
         success: false,
         message: 'Database update failed. Please try again.',
       });
+    }
+  }
+
+  static async latestNotification(req: Request, res: Response) {
+    try {
+      const booking = await BookingRequestModel.find(req.params.id);
+      if (!booking) return res.status(404).json({ success: false, message: 'Booking record not found.' });
+      return res.json({ success: true, data: await bookingReceipts.latest(req.params.id) });
+    } catch {
+      return res.status(503).json({ success: false, message: 'Receipt delivery status is unavailable.' });
+    }
+  }
+
+  static async retryNotification(req: Request, res: Response) {
+    const channel = req.params.channel;
+    if (channel !== 'sms' && channel !== 'email') {
+      return res.status(422).json({ success: false, message: 'Choose text or email delivery to retry.' });
+    }
+    try {
+      const booking = await BookingRequestModel.find(req.params.id);
+      if (!booking) return res.status(404).json({ success: false, message: 'Booking record not found.' });
+      const notification = await bookingReceipts.retry(req.params.receiptId, req.params.id, channel);
+      return res.json({ success: true, data: notification });
+    } catch (error: any) {
+      return res.status(error?.status || 503).json({ success: false,
+        message: error?.status ? error.message : 'Receipt retry could not be completed. Check its status before trying again.' });
     }
   }
 

@@ -63,7 +63,7 @@ Validation: `bun run build`, `bun run lint`, and `bun run test`.
 Successful inquiries now show a minimal receipt with pending, confirmed, declined,
 completed, or cancelled status. The receipt refreshes every 15 seconds while the page is visible
 and checks again when the customer returns. Status changes are announced on the page;
-this does not send SMS, email, or background push notifications.
+the customer-facing receipt page itself does not send background notifications.
 Customers can copy their private tracking link to reopen the receipt on another device.
 The latest four receipts are retained in this browser. Treat tracking links as private.
 
@@ -81,6 +81,29 @@ allows the `cancelled` booking status, and keeps payment-protected bookings guar
 Rerun `supabase-schema.sql` to refresh court schedule validation and opening-hour
 constraints. Server writes require `SUPABASE_SERVICE_ROLE_KEY`; the browser never
 uses a Supabase key, and admin API routes still require a valid Sports Zone session.
+
+## Admin SMS and email receipts
+
+The Court Assignment form saves the booking update first, then sends the exact
+Message to Enquirer text with the updated status, booking reference, and assigned
+court (when present) to the phone number and email stored on that inquiry. Internal
+Admin Notes are never included. Delivery status is stored per channel, and failed
+channels can be retried separately. An uncertain Twilio response is marked for
+provider-log review and is not automatically retried, to avoid duplicate texts.
+
+For existing Supabase projects, run `migrations/20261209_enquirer_receipts.sql`
+after `supabase-schema.sql`. New projects get the table from `supabase-schema.sql`.
+Set these server-only environment variables on Vercel:
+
+- `RESEND_API_KEY` and `RECEIPT_EMAIL_FROM` (a sender verified by Resend).
+- `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`.
+- Either `TWILIO_MESSAGING_SERVICE_SID` or `TWILIO_FROM_NUMBER`.
+
+Do not expose these through `VITE_` variables. Philippine mobile numbers stored in
+the inquiry are sent in E.164 form. If a contact channel is missing, its status is
+shown as not sent. Resend retries reuse a receipt-scoped idempotency key; the UI
+allows them within 23 hours. Twilio network timeouts are shown as uncertain and
+need a provider-log check before any manual resend.
 
 ## Preferred payment method
 

@@ -1074,7 +1074,7 @@
       </div>
     </div>
 
-    <!-- Modal 3: Court Assignment & Admin Notes -->
+    <!-- Modal 3: Court Assignment and Enquirer Receipt -->
     <div class="dash-modal" id="assign-modal">
       <div class="dash-modal-card">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.15rem;">
@@ -1083,6 +1083,7 @@
         </div>
         <form id="dash-assign-form">
           <input type="hidden" id="assign-req-id" name="id" />
+          <input type="hidden" id="assign-notification-id" name="notification_id" />
           <div class="form-group" style="margin-bottom: 0.85rem;">
             <label class="form-label" style="font-size: 0.8rem;">Update Status</label>
             <select id="assign-status" name="status" class="form-input">
@@ -1099,8 +1100,17 @@
               <option value="">No court assigned</option>
             </select>
           </div>
+          <div class="form-group" style="margin-bottom: 0.85rem;">
+            <label class="form-label" for="assign-enquirer-message" style="font-size: 0.8rem;">Message to Enquirer</label>
+            <textarea id="assign-enquirer-message" name="message_to_enquirer" class="form-textarea" rows="3" maxlength="1200" aria-describedby="assign-enquirer-hint" placeholder="Add a note for the enquirer (optional)."></textarea>
+            <small id="assign-enquirer-hint" style="display: block; margin-top: 0.35rem; color: var(--dash-muted);">This message will be sent by text and email.</small>
+          </div>
+          <div id="assign-delivery-status" role="status" aria-live="polite" hidden style="margin: 0 0 1rem; padding: 0.75rem 0.9rem; border-radius: 10px; background: color-mix(in srgb, var(--dash-surface) 72%, transparent);">
+            <strong style="display: block; margin-bottom: 0.35rem;">Enquirer receipt</strong>
+            <div id="assign-delivery-lines" style="display: grid; gap: 0.4rem; font-size: 0.85rem;"></div>
+          </div>
           <div class="form-group" style="margin-bottom: 1.15rem;">
-            <label class="form-label" style="font-size: 0.8rem;">Internal Admin Notes</label>
+            <label class="form-label" for="assign-notes" style="font-size: 0.8rem;">Internal Admin Notes</label>
             <textarea id="assign-notes" name="admin_notes" class="form-textarea" rows="3" placeholder="Payment received, rackets provided, etc."></textarea>
           </div>
           <div style="display: flex; gap: 0.65rem; justify-content: flex-end;">

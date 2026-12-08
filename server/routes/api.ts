@@ -25,6 +25,8 @@ router.patch('/requests/:id/payment-method', BookingRequestController.paymentMet
  */
 router.get('/requests', AuthController.requireAdmin, BookingRequestController.index);
 router.get('/requests/:id', AuthController.requireAdmin, BookingRequestController.show);
+router.get('/requests/:id/notifications/latest', AuthController.requireAdmin, BookingRequestController.latestNotification);
+router.post('/requests/:id/notifications/:receiptId/:channel/retry', AuthController.requireAdmin, BookingRequestController.retryNotification);
 router.patch('/requests/:id', AuthController.requireAdmin, BookingRequestController.update);
 router.delete('/requests/:id', AuthController.requireAdmin, BookingRequestController.destroy);
 router.get('/stats', AuthController.requireAdmin, BookingRequestController.stats);
