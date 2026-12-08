@@ -17,15 +17,17 @@ const { default: app } = await import('../server/app.ts');
 const { BookingRequestModel: Model } = await import('../server/models/BookingRequest.ts');
 
 test('admin updates save status, matching court and notes; errors preserve records and explain conflicts', async () => {
-  const originals = { find: Model.find, update: Model.update, availabilityRange: Model.availabilityRange };
+  const originals = { all: Model.all, find: Model.find, update: Model.update, availabilityRange: Model.availabilityRange };
   const token = 'c'.repeat(64);
   const record: BookingRequest = {
-    id: 'SZ-ADMIN-UPDATE', name: 'Admin Test', phone: '09171234567', sport: 'Basketball',
+    // Matches the generated public reference format seen in the dashboard report.
+    id: 'SZ-MXD8BHN9-464', name: 'Admin Test', phone: '09171234567', sport: 'Basketball',
     date: '2099-01-01', time: '18:00', duration: 1, status: 'pending', court_assigned: '', admin_notes: '',
     created_at: new Date().toISOString(), updated_at: '2000-01-01T00:00:00.000Z',
     tracking_token_hash: createHash('sha256').update(token).digest('hex'),
   };
   let updateError: any = null;
+  Model.all = async () => [record];
   Model.find = async id => id === record.id ? record : null;
   Model.update = async (id, updates) => {
     if (id !== record.id) return null;
@@ -55,12 +57,19 @@ test('admin updates save status, matching court and notes; errors preserve recor
     assert.equal((await update(record.id, { status: 'confirmed', court_assigned: 'Main Badminton Court' })).status, 422,
       'The backend rejects a court that does not match the sport');
 
+    const before = await (await fetch(`${base}/requests`, { headers: { Authorization: credentials } })).json();
+    assert.equal(before.data[0].id, 'SZ-MXD8BHN9-464', 'The dashboard list exposes the reference used by PATCH');
+
     const confirmed = await update(record.id, { status: 'confirmed', court_assigned: 'Main Basketball Court', admin_notes: 'Approved by admin.' });
     assert.equal(confirmed.status, 200);
     assert.equal(record.status, 'confirmed');
     assert.equal(record.court_assigned, 'Main Basketball Court');
     assert.equal(record.admin_notes, 'Approved by admin.');
     assert.notEqual(record.updated_at, '2000-01-01T00:00:00.000Z');
+    const refreshed = await (await fetch(`${base}/requests`, { headers: { Authorization: credentials } })).json();
+    assert.equal(refreshed.data[0].status, 'confirmed', 'A dashboard refresh reads the persisted update');
+    assert.equal((await update('SZ-MISSING-999', { status: 'confirmed' })).status, 404,
+      'A genuinely missing reference remains a not-found response');
     const customerReceipt = await fetch(`${base}/requests/${record.id}/receipt`, { headers: { 'X-Receipt-Token': token } });
     assert.equal((await customerReceipt.json()).data.status, 'confirmed');
 

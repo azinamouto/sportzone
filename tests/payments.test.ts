@@ -48,46 +48,51 @@ test('checkout lifecycle uses transactional SQL, private tokens, signed events a
     await store.init();
     // Ensure a rerun neither duplicates rates nor drops financial tables.
     await store.pg.exec(await readFile(new URL('../migrations/20261018_checkout.sql',import.meta.url),'utf8'));
-    await store.seed('SZ-TEST','pending');
+    await store.seed('SZ-MXD8BHN9-464','pending');
     for (const credential of ['', 'bad', 'b'.repeat(64)]) {
-      assert.equal((await request('/requests/SZ-TEST/checkout',undefined,credential)).status,404);
-      assert.equal((await request('/requests/SZ-TEST/checkout',{method:'card'},credential)).status,404);
+      assert.equal((await request('/requests/SZ-MXD8BHN9-464/checkout',undefined,credential)).status,404);
+      assert.equal((await request('/requests/SZ-MXD8BHN9-464/checkout',{method:'card'},credential)).status,404);
     }
-    assert.equal((await request('/requests/SZ-TEST/checkout',{method:'card'})).status,409);
+    await assert.rejects(store.result(Promise.resolve({data:null,error:{message:'booking_unconfirmed'}})),
+      /The venue must confirm your booking/i, 'Production storage translates ineligible booking states into a customer explanation');
+    const pendingBooking = await request('/requests/SZ-MXD8BHN9-464/checkout',{method:'card'});
+    assert.equal(pendingBooking.status,409);
+    assert.equal((await pendingBooking.json()).message,'booking_unconfirmed',
+      'The SQL fixture exposes the underlying eligibility condition');
     assert.equal(gateway.creates,0);
-    await store.pg.query("update booking_requests set status='confirmed' where id='SZ-TEST'");
-    const summary = await (await request('/requests/SZ-TEST/checkout')).json();
+    await store.pg.query("update booking_requests set status='confirmed' where id='SZ-MXD8BHN9-464'");
+    const summary = await (await request('/requests/SZ-MXD8BHN9-464/checkout')).json();
     assert.equal(summary.data.amount,52500);
     assert.equal(summary.data.booking.name,'Test Customer');
     assert.equal(summary.data.booking.tracking_token_hash,undefined);
     assert.deepEqual(summary.data.methods,['gcash','maya','card','cash']);
-    for (const method of ['constructor','__proto__','crypto',null]) assert.equal((await request('/requests/SZ-TEST/checkout',{method})).status,422);
-    assert.equal((await request('/requests/SZ-TEST/checkout',{method:'card',expected_amount:1})).status,409);
+    for (const method of ['constructor','__proto__','crypto',null]) assert.equal((await request('/requests/SZ-MXD8BHN9-464/checkout',{method})).status,422);
+    assert.equal((await request('/requests/SZ-MXD8BHN9-464/checkout',{method:'card',expected_amount:1})).status,409);
     assert.equal(gateway.creates,0,'Price changes require another customer review');
 
-    const responses = await Promise.all(Array.from({length:8},()=>request('/requests/SZ-TEST/checkout',{method:'card',amount:1,status:'paid'})));
+    const responses = await Promise.all(Array.from({length:8},()=>request('/requests/SZ-MXD8BHN9-464/checkout',{method:'card',amount:1,status:'paid'})));
     for (const response of responses) assert.equal(response.status,200);
-    let p = (await store.forBooking('SZ-TEST'))[0];
+    let p = (await store.forBooking('SZ-MXD8BHN9-464'))[0];
     assert.equal(gateway.creates,1);
     assert.equal(p.amount,52500);
     assert.equal(p.status,'pending');
-    assert.equal((await store.booking('SZ-TEST')).status,'confirmed');
-    assert.equal((await request('/requests/SZ-TEST/checkout',{method:'cash'})).status,409);
+    assert.equal((await store.booking('SZ-MXD8BHN9-464')).status,'confirmed');
+    assert.equal((await request('/requests/SZ-MXD8BHN9-464/checkout',{method:'cash'})).status,409);
     assert.equal((await request(`/payments/${p.id}/confirm-cash`,{})).status,401);
     assert.equal((await request('/payments')).status,401);
     await store.seed('SZ-OTHER');
     assert.equal((await request(`/requests/SZ-OTHER/payments/${p.id}/cancel`,{})).status,404);
-    assert.equal((await request(`/requests/SZ-TEST/checkout?status=paid&success=true`)).status,200);
+    assert.equal((await request(`/requests/SZ-MXD8BHN9-464/checkout?status=paid&success=true`)).status,200);
     assert.equal((await store.find(p.id)).status,'pending','A success URL cannot pay a booking');
-    await assert.rejects(store.pg.query("update booking_requests set status='rejected' where id='SZ-TEST'"));
-    await assert.rejects(store.pg.query("update booking_requests set duration=3 where id='SZ-TEST'"));
+    await assert.rejects(store.pg.query("update booking_requests set status='rejected' where id='SZ-MXD8BHN9-464'"));
+    await assert.rejects(store.pg.query("update booking_requests set duration=3 where id='SZ-MXD8BHN9-464'"));
     gateway.fail(p.provider_session_id!);
-    assert.equal((await request(`/requests/SZ-TEST/payments/${p.id}/refresh`,{})).status,200);
+    assert.equal((await request(`/requests/SZ-MXD8BHN9-464/payments/${p.id}/refresh`,{})).status,200);
     assert.equal((await store.find(p.id)).status,'failed');
-    await request('/requests/SZ-TEST/checkout',{method:'card'});
+    await request('/requests/SZ-MXD8BHN9-464/checkout',{method:'card'});
     assert.equal(gateway.creates,1,'Failed attempts reuse the same session');
     gateway.denyExpiry = true;
-    assert.equal((await request(`/requests/SZ-TEST/payments/${p.id}/cancel`,{})).status,409);
+    assert.equal((await request(`/requests/SZ-MXD8BHN9-464/payments/${p.id}/cancel`,{})).status,409);
     assert.notEqual((await store.find(p.id)).status,'cancelled');
     gateway.denyExpiry = false;
     gateway.pay(p.provider_session_id!);
@@ -99,7 +104,7 @@ test('checkout lifecycle uses transactional SQL, private tokens, signed events a
     assert.equal(p.status,'paid');
     assert.equal((await store.pg.query<any>("select count(*) from payment_events where event_id='evt_Success'")).rows[0].count,1);
     assert.equal((await service.cancel(p)).status,'paid');
-    await assert.rejects(store.pg.query("delete from booking_requests where id='SZ-TEST'"));
+    await assert.rejects(store.pg.query("delete from booking_requests where id='SZ-MXD8BHN9-464'"));
     // Late stale verification and duplicated events cannot regress Paid.
     await store.apply(p.id,{status:'failed',sessionId:p.provider_session_id,providerPayment:null,checkoutUrl:null,refunded:0},'evt_Old','payment.failed');
     assert.equal((await store.find(p.id)).status,'paid');
@@ -211,7 +216,7 @@ test('gateway adapter uses server credentials, fixed PHP totals, metadata and id
     return new Response(JSON.stringify({data:{id:'cs_Test',attributes:{}}}),{status:200});
   }) as typeof fetch);
   try {
-    const p = {id:'11111111-1111-4111-8111-111111111111',booking_id:'SZ-TEST',method:'maya',amount:52500,description:'Basketball 1.5 hours',livemode:false} as any;
+    const p = {id:'11111111-1111-4111-8111-111111111111',booking_id:'SZ-MXD8BHN9-464',method:'maya',amount:52500,description:'Basketball 1.5 hours',livemode:false} as any;
     await gateway.create(p);
     const body = JSON.parse(calls[0].init.body).data.attributes;
     assert.equal(calls[0].url,'https://api.paymongo.com/v2/checkout_sessions');
@@ -219,9 +224,9 @@ test('gateway adapter uses server credentials, fixed PHP totals, metadata and id
     assert.equal(calls[0].init.headers['Idempotency-Key'],`sportszone-checkout-${p.id}`);
     assert.deepEqual(body.payment_method_types,['paymaya']);
     assert.deepEqual(body.line_items,[{name:p.description,amount:52500,currency:'PHP',quantity:1}]);
-    assert.equal(body.metadata.booking_id,'SZ-TEST');
+    assert.equal(body.metadata.booking_id,'SZ-MXD8BHN9-464');
     assert.equal(body.pass_on_fees,false);
-    assert.equal(body.success_url,'https://test.example/checkout.html?booking=SZ-TEST');
+    assert.equal(body.success_url,'https://test.example/checkout.html?booking=SZ-MXD8BHN9-464');
     assert.equal(body.success_url.includes(receiptToken),false);
     const fixture = new GatewayFixture();
     const session = await fixture.create(p);
