@@ -24,11 +24,11 @@ For VS Code's embedded browser, navigate to the same HTTP URL. Open the whole pr
 with **File > Open Folder > C:\\Users\\admin\\Documents\\sportzone** rather than opening
 individual HTML files.
 
-Without Supabase, local development uses `data/booking_requests.json` and in-memory
-sessions. Copy `.env.example` to `.env` and configure `ADMIN_EMAIL` together with
-`ADMIN_PASSWORD`, or configure `ADMIN_USERS`. There are no default credentials.
-Restart the server after changing `.env` and use the URL printed by that process;
-an older process on another port retains its previous credentials.
+Without Supabase, local development uses `data/booking_requests.json` for guest
+inquiries. Account sign-in, verification, password reset, and admin access require
+Supabase Auth. Copy `.env.example` to `.env`, set the Supabase URL and anon key,
+and set `APP_URL` to the local site origin. There are no default credentials.
+Restart the server after changing `.env` and use the URL printed by that process.
 `npm run preview` only previews
 the static build; use `npm run dev` for the full app.
 
@@ -40,21 +40,23 @@ the static build; use `npm run dev` for the full app.
 2. Import this repository into Vercel with the repository root as the Root Directory.
    `vercel.json` selects Vite, `npm run build`, and the `dist` output directory.
 3. Add these environment variables for each Vercel environment you will deploy:
-   - `SUPABASE_URL`: your Supabase project URL.
+   - `SUPABASE_URL` and `SUPABASE_ANON_KEY`: Supabase URL and public anon key for server-side Auth calls.
+   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: the same public project URL/key for the browser Auth client.
    - `SUPABASE_SERVICE_ROLE_KEY`: the server-only Supabase service role key.
-   - `ADMIN_EMAIL`: the admin login email.
-   - `ADMIN_PASSWORD`: a strong admin password.
-4. Deploy, then visit `/dashboard`. Verify login, submit a court request from the
-   homepage, and confirm it appears in the dashboard. Existing JSON demo bookings
-   are not automatically imported into Supabase.
+   - `APP_URL`: the exact production origin used in Auth verification and reset links.
+   - `ADMIN_EMAIL` or comma-separated `ADMIN_EMAILS`: verified Supabase Auth users allowed into the admin dashboard.
+4. In Supabase Auth, enable email confirmations, allow `APP_URL/account` as a redirect,
+   and enable TOTP factors. Create and verify each admin account at `/account`; the
+   account page enrolls its authenticator before the dashboard opens.
+5. Deploy, then test sign-up, verification, password reset, and two-account inquiry
+   privacy. Existing JSON demo bookings are not automatically imported into Supabase.
 
 The homepage and dashboard are built as static pages; `/api/*` runs through the
 Express Vercel Function in `api/index.ts`. No Vite development server runs on Vercel.
 Never add the service role key to browser code or a `VITE_` variable. Supabase is
 required on Vercel: storage failures return errors instead of reporting success
-after writing bookings to temporary files. Admin sessions expire after eight hours;
-logout revokes them across instances. Expired session rows can be removed periodically
-with `delete from public.admin_sessions where expires_at < now();`.
+after writing bookings to temporary files. Admin API requests require a verified
+Supabase session with AAL2 (TOTP) and an allowlisted admin email.
 
 Validation: `bun run build`, `bun run lint`, and `bun run test`.
 
@@ -80,7 +82,7 @@ after the checkout migration. It adds the customer-facing decline reason field,
 allows the `cancelled` booking status, and keeps payment-protected bookings guarded.
 Rerun `supabase-schema.sql` to refresh court schedule validation and opening-hour
 constraints. Server writes require `SUPABASE_SERVICE_ROLE_KEY`; the browser never
-uses a Supabase key, and admin API routes still require a valid Sports Zone session.
+uses a service-role key, and admin API routes require Supabase Auth with TOTP AAL2.
 
 ## Admin SMS and email receipts
 
@@ -105,6 +107,27 @@ shown as not sent. Resend retries reuse a receipt-scoped idempotency key; the UI
 allows them within 23 hours. Twilio network timeouts are shown as uncertain and
 need a provider-log check before any manual resend.
 
+## Customer accounts and privacy
+
+`/account` supports Supabase Auth sign-up, email verification, sign-in, and password
+reset. New and reset passwords require 12 characters, upper and lowercase letters,
+a number, and a symbol; the API enforces the same rules. Login attempts are
+throttled by account and IP. Password-manager paste is supported.
+
+Run `migrations/20261210_customer_accounts_rls.sql` after the booking and receipt
+migrations, or rerun `supabase-schema.sql` for a fresh setup. Existing inquiries
+attach to an account only after Supabase verifies the matching email. New inquiries
+submitted while signed in attach to that user. RLS allows a customer to read only
+their inquiries and receipts; customer grants exclude internal notes, receipt-token
+hashes, provider details, and contact details from notification rows. A signed-in
+user cannot open another account's inquiry or receipt by guessing its direct ID.
+Guest receipts continue to use their private tracking token.
+
+Admin email addresses are allowlisted with `ADMIN_EMAIL` or `ADMIN_EMAILS`; passwords
+are managed by Supabase Auth. Every admin API request checks the verified identity
+and the session's AAL2 claim. An admin without TOTP verification is directed to
+`/account` to enroll or verify an authenticator before the dashboard opens.
+
 ## Preferred payment method
 
 After submitting an inquiry, clients can select Cash, Card, GCash, or Other in
@@ -117,18 +140,6 @@ Before deploying to an existing Supabase project, run
 `migrations/20261016_payment_method.sql` in its SQL Editor. New installations
 can use the updated `supabase-schema.sql`. Existing inquiries start with no
 payment choice. Local JSON storage supports the field without a migration.
-
-## Additional dashboard accounts
-
-Keep `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the existing owner login. Add other
-accounts using the server-only `ADMIN_USERS` environment variable, a JSON array
-of objects with `email`, `password`, and an optional `name`. Every listed account
-has full administrator access. See `.env.example` for the format.
-
-For local use, set `ADMIN_USERS` in `.env` and restart the server. For Vercel,
-set the same variable in the deployment environment and redeploy. Never prefix
-it with `VITE_` or commit passwords. No database migration is needed. These are
-application logins, separate from Supabase Authentication users.
 
 ## Payment checkout
 

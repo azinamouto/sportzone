@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { BookingRequest } from '../server/types/booking.ts';
 
 process.env.DOTENV_CONFIG_PATH = '__admin_update_test_no_env__';
+process.env.NODE_ENV = 'test';
 delete process.env.SUPABASE_URL;
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 delete process.env.SUPABASE_KEY;

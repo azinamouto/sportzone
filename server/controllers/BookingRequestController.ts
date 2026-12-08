@@ -9,12 +9,13 @@ import { BookingReceiptService } from '../notifications/BookingReceiptService.ts
 const bookingReceipts = new BookingReceiptService();
 const RECEIPT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
-async function findPrivateReceipt(req: Request) {
+async function findPrivateReceipt(req: Request, userId?: string) {
   const token = req.get('X-Receipt-Token') || '';
   if (!/^[a-f0-9]{64}$/.test(token) || token.length !== 64) return null;
   const request = await BookingRequestModel.find(req.params.id);
   const hash = createHash('sha256').update(token).digest();
   const stored = Buffer.from(request?.tracking_token_hash || '', 'hex');
+  if (request && userId && request.user_id !== userId) return null;
   return request && stored.length === hash.length && timingSafeEqual(stored, hash) ? request : null;
 }
 
@@ -120,6 +121,7 @@ export class BookingRequestController {
         time,
         duration: duration || 1,
         message,
+        user_id: res.locals.authUser?.id,
       };
 
       const trackingToken = randomBytes(32).toString('hex');
@@ -143,7 +145,7 @@ export class BookingRequestController {
         return res.status(409).json({ success: false, conflict: true, message: 'That court is already reserved for the selected time.', next_available: nextAvailable, availability_lookup_failed: availabilityLookupFailed });
       }
       const created = result.booking!;
-      const { tracking_token_hash, ...customerRequest } = created;
+      const { tracking_token_hash, user_id: _userId, ...customerRequest } = created;
 
       return res.status(201).json({
         success: true,
@@ -164,7 +166,7 @@ export class BookingRequestController {
   /** Customer receipt: the reference alone never grants access to a booking. */
   static async receipt(req: Request, res: Response) {
     try {
-      const request = await findPrivateReceipt(req);
+      const request = await findPrivateReceipt(req, res.locals.authUser?.id);
       if (!request) {
         return res.status(404).json({ success: false, message: 'Receipt not found.' });
       }
@@ -182,7 +184,7 @@ export class BookingRequestController {
   /** Customers can release an active reservation using their private receipt token. */
   static async cancel(req: Request, res: Response) {
     try {
-      const request = await findPrivateReceipt(req);
+      const request = await findPrivateReceipt(req, res.locals.authUser?.id);
       if (!request) return res.status(404).json({ success: false, message: 'Receipt not found.' });
       if (request.status === 'completed' || request.status === 'rejected' || request.status === 'cancelled') {
         return res.status(409).json({ success: false, message: 'This inquiry is already closed.' });
@@ -202,7 +204,7 @@ export class BookingRequestController {
   /** Records a preference only. The private token cannot change admin fields. */
   static async paymentMethod(req: Request, res: Response) {
     try {
-      const request = await findPrivateReceipt(req);
+      const request = await findPrivateReceipt(req, res.locals.authUser?.id);
       if (!request) return res.status(404).json({ success: false, message: 'Receipt not found.' });
       const method = req.body?.payment_method;
       if (typeof method !== 'string' || !Object.hasOwn(PAYMENT_METHODS, method)) {
@@ -219,6 +221,25 @@ export class BookingRequestController {
     } catch (error) {
       console.error('[BookingRequestController.paymentMethod] error:', error);
       return res.status(503).json({ success: false, message: 'Unable to save your payment method. Please try again.' });
+    }
+  }
+
+  static async myInquiries(_req: Request, res: Response) {
+    try {
+      const data = await BookingRequestModel.accountInquiries(res.locals.authUser.id);
+      return res.json({ success: true, data });
+    } catch {
+      return res.status(503).json({ success: false, message: 'Your inquiries are temporarily unavailable.' });
+    }
+  }
+
+  static async myInquiry(req: Request, res: Response) {
+    try {
+      const data = await BookingRequestModel.accountInquiries(res.locals.authUser.id, req.params.id);
+      if (!data || !data.length) return res.status(404).json({ success: false, message: 'Inquiry not found.' });
+      return res.json({ success: true, data: data[0] });
+    } catch {
+      return res.status(503).json({ success: false, message: 'Your inquiry is temporarily unavailable.' });
     }
   }
 

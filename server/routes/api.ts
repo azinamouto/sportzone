@@ -8,17 +8,22 @@ const router = Router();
  * Authentication Endpoints
  */
 router.post('/auth/login', AuthController.login);
+router.post('/auth/signup', AuthController.signUp);
+router.post('/auth/password-reset', AuthController.requestPasswordReset);
+router.post('/auth/password', AuthController.updatePassword);
 router.get('/auth/me', AuthController.me);
 router.post('/auth/logout', AuthController.logout);
 
 /**
  * Customer Endpoint: Public court reservation inquiry
  */
-router.post('/requests', BookingRequestController.store);
+router.post('/requests', AuthController.optionalUser, BookingRequestController.store);
+router.get('/account/inquiries', AuthController.requireUser, BookingRequestController.myInquiries);
+router.get('/account/inquiries/:id', AuthController.requireUser, BookingRequestController.myInquiry);
 router.get('/availability', BookingRequestController.availability);
-router.get('/requests/:id/receipt', BookingRequestController.receipt);
-router.post('/requests/:id/cancel', BookingRequestController.cancel);
-router.patch('/requests/:id/payment-method', BookingRequestController.paymentMethod);
+router.get('/requests/:id/receipt', AuthController.optionalUser, BookingRequestController.receipt);
+router.post('/requests/:id/cancel', AuthController.optionalUser, BookingRequestController.cancel);
+router.patch('/requests/:id/payment-method', AuthController.optionalUser, BookingRequestController.paymentMethod);
 
 /**
  * Admin Dashboard Protected Endpoints

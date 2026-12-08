@@ -12,9 +12,12 @@ export class SqlTestStore extends PaymentStore {
   pg = new PGlite();
   async init() {
     await this.pg.exec('create role anon; create role authenticated; create role service_role;');
+    await this.pg.exec("create schema auth; create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;");
     await this.pg.exec(await readFile(new URL('../../supabase-schema.sql', import.meta.url), 'utf8'));
     await this.pg.exec(await readFile(new URL('../../migrations/20261018_checkout.sql', import.meta.url), 'utf8'));
     await this.pg.exec(await readFile(new URL('../../migrations/20261208_admin_booking_updates.sql', import.meta.url), 'utf8'));
+    await this.pg.exec(await readFile(new URL('../../migrations/20261209_enquirer_receipts.sql', import.meta.url), 'utf8'));
+    await this.pg.exec(await readFile(new URL('../../migrations/20261210_customer_accounts_rls.sql', import.meta.url), 'utf8'));
   }
   async one(sql: string, args: any[] = []) {
     const r = await this.pg.query<any>(sql, args);

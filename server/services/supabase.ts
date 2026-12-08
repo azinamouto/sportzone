@@ -11,6 +11,7 @@ const DATA_FILE = path.join(DATA_DIR, 'booking_requests.json');
 
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || '';
 
 function paymentConflict(error: any) {
   if (error?.code === '23503' && String(error.message).includes('payments')) {
@@ -22,6 +23,7 @@ function paymentConflict(error: any) {
 }
 
 export let supabaseClient: SupabaseClient | null = null;
+export let supabaseAuthClient: SupabaseClient | null = null;
 const SPORT_COURTS = ['Basketball', 'Badminton', 'Volleyball', 'Pickleball'] as const;
 if (supabaseUrl && supabaseKey) {
   try {
@@ -32,6 +34,15 @@ if (supabaseUrl && supabaseKey) {
   }
 } else if (supabaseUrl) {
   console.error('[Sports Zone] SUPABASE_URL is set but SUPABASE_SERVICE_ROLE_KEY is missing; database operations will fail closed.');
+}
+if (supabaseUrl && supabaseAnonKey) {
+  try {
+    supabaseAuthClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+  } catch {
+    console.warn('[Sports Zone] Supabase Auth client could not be initialized.');
+  }
 }
 
 // Ensure local persistence data file exists
@@ -134,6 +145,35 @@ export const StorageService = {
     return items.find(item => item.id === id) || null;
   },
 
+  async getOwnedByUser(userId: string): Promise<Partial<BookingRequest>[]> {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.from('booking_requests')
+        .select('id,name,phone,email,sport,date,time,duration,message,status,court_assigned,estimated_price,created_at,updated_at,payment_method,decline_reason')
+        .eq('user_id', userId).order('created_at', { ascending: false });
+      if (error) throw error;
+      return (data || []) as Partial<BookingRequest>[];
+    }
+    if (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true') throw new Error('Supabase is required for account inquiries.');
+    return ensureLocalStore().filter(item => item.user_id === userId).map(({ admin_notes: _admin, tracking_token_hash: _token, ...item }) => item);
+  },
+
+  async getAccountInquiries(userId: string, inquiryId?: string) {
+    if (!supabaseClient && (process.env.VERCEL || process.env.PAYMENTS_ENABLED === 'true')) {
+      throw new Error('Supabase is required for account inquiries.');
+    }
+    const bookings = await this.getOwnedByUser(userId);
+    const selected = inquiryId ? bookings.filter(booking => booking.id === inquiryId) : bookings;
+    if (inquiryId && !selected.length) return null;
+    if (!supabaseClient) return selected.map(booking => ({ ...booking, receipts: [] }));
+    const ids = selected.map(booking => booking.id!).filter(Boolean);
+    if (!ids.length) return [];
+    const { data, error } = await supabaseClient.from('booking_notification_receipts')
+      .select('id,booking_id,updated_status,court_assigned,message_to_enquirer,body,sms_status,email_status,created_at,updated_at')
+      .in('booking_id', ids).order('created_at', { ascending: false });
+    if (error) throw error;
+    return selected.map(booking => ({ ...booking, receipts: (data || []).filter(receipt => receipt.booking_id === booking.id) }));
+  },
+
   async getAvailability(date: string) {
     if (supabaseClient) {
       const { data, error } = await supabaseClient.from('booking_requests').select('sport,date,time,duration,status')
@@ -159,6 +199,7 @@ export const StorageService = {
     const base = {
       id: `SZ-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
       tracking_token_hash: dto.tracking_token_hash, name: dto.name.trim(), phone: dto.phone.trim(),
+      user_id: dto.user_id || null,
       email: dto.email?.trim() || undefined, sport: dto.sport, date: dto.date, time: dto.time,
       duration, message: dto.message?.trim() || undefined, status: 'confirmed' as const, admin_notes: '', decline_reason: '',
       court_assigned: `Main ${dto.sport} Court`, estimated_price: calculateEstimatedPrice(dto.sport, duration),
@@ -191,6 +232,7 @@ export const StorageService = {
     const newRequest: BookingRequest = {
       id,
       tracking_token_hash: dto.tracking_token_hash,
+      user_id: dto.user_id || null,
       name: dto.name.trim(),
       phone: dto.phone.trim(),
       email: dto.email ? dto.email.trim() : undefined,

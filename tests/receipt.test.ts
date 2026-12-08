@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { BookingRequest } from '../server/types/booking.ts';
 
 process.env.DOTENV_CONFIG_PATH = '__receipt_test_no_env__';
+process.env.NODE_ENV = 'test';
 delete process.env.SUPABASE_URL;
 process.env.ADMIN_EMAIL = 'receipt-admin@test.invalid';
 process.env.ADMIN_PASSWORD = 'receipt-test-password';

@@ -18,12 +18,14 @@ export interface BookingRequest {
   created_at: string;
   updated_at: string;
   tracking_token_hash?: string;
+  user_id?: string | null;
   payment_method?: PaymentMethod | null;
   decline_reason?: string;
 }
 
 export interface CreateBookingDTO {
   tracking_token_hash?: string;
+  user_id?: string;
   name: string;
   phone: string;
   email?: string;

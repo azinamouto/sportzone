@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import express from 'express';
 // Establish isolation BEFORE importing modules that load dotenv or sessions.
 process.env.DOTENV_CONFIG_PATH = '__payments_test_no_env__';
+process.env.NODE_ENV = 'test';
 for (const key of ['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_KEY','SUPABASE_ANON_KEY','VERCEL']) delete process.env[key];
 const { SqlTestStore, GatewayFixture, receiptToken } = await import('./helpers/payment-fixtures.ts');
 const { PaymentService } = await import('../server/payments/service.ts');

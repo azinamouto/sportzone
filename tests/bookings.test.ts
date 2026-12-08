@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 
 process.env.DOTENV_CONFIG_PATH = '__booking_test_no_env__';
+process.env.NODE_ENV = 'test';
 for (const key of ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_KEY', 'SUPABASE_ANON_KEY', 'VERCEL']) delete process.env[key];
 
 const { default: app } = await import('../server/app.ts');

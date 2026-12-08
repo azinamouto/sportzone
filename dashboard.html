@@ -770,16 +770,15 @@
 
         <form id="login-form">
           <div class="form-group" style="margin-bottom: 1rem;">
-            <label for="login-email" class="form-label" style="font-size: 0.8rem;">Admin Email</label>
+            <label for="login-email" class="form-label" style="font-size: 0.8rem;">Email</label>
             <input
-              type="text"
+              type="email"
               id="login-email"
               name="email"
               class="form-input"
-              value="jorj@sportzone.com"
               required
               autocomplete="username"
-              placeholder="jorj@sportzone.com"
+              placeholder="you@example.com"
             />
           </div>
 
@@ -800,10 +799,7 @@
             Access Dashboard ↗
           </button>
 
-          <div style="margin-top: 1.15rem; padding-top: 1.15rem; border-top: 1px solid var(--dash-border); font-size: 0.76rem; color: var(--dash-muted); text-align: center; line-height: 1.5;">
-            Authorized staff only.<br />
-            Account: <strong style="color: var(--dash-text);">jorj@sportzone.com</strong> · Password: <strong style="color: var(--dash-text);">jorjadmin123</strong>
-          </div>
+          <a href="/account?mode=forgot" style="display: block; margin-top: 1rem; text-align: center; color: var(--dash-muted);">Reset password</a>
         </form>
       </div>
     </div>

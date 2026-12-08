@@ -41,6 +41,10 @@ export class BookingRequestModel {
     return StorageService.getById(id);
   }
 
+  static async accountInquiries(userId: string, inquiryId?: string) {
+    return StorageService.getAccountInquiries(userId, inquiryId);
+  }
+
   /**
    * Create and persist a new customer court request
    */

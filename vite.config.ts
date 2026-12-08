@@ -17,6 +17,7 @@ export default defineConfig(() => {
           main: path.resolve(__dirname, 'index.html'),
           dashboard: path.resolve(__dirname, 'dashboard.html'),
           checkout: path.resolve(__dirname, 'checkout.html'),
+          account: path.resolve(__dirname, 'account.html'),
         },
       },
     },

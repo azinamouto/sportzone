@@ -6,6 +6,7 @@
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/index" },
     { "source": "/dashboard", "destination": "/dashboard.html" },
-    { "source": "/admin", "destination": "/dashboard.html" }
+    { "source": "/admin", "destination": "/dashboard.html" },
+    { "source": "/account", "destination": "/account.html" }
   ]
 }

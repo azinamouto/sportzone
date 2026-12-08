@@ -1,6 +1,7 @@
 ﻿import { createReceiptTracker } from './receipt.js';
 import { initHomepageMotion } from './homepage-motion.js';
 import { initBackgroundMusic } from './background-music.js';
+import { authClient } from './auth-client.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   initBackgroundMusic();
@@ -221,9 +222,11 @@ document.addEventListener('DOMContentLoaded', () => {
     submitBtn.textContent = 'Sending…';
     feedback.replaceChildren();
     try {
+      const { data: authData } = authClient ? await authClient.auth.getSession() : { data: { session: null } };
+      const accessToken = authData.session?.access_token;
       const response = await fetch('/api/requests', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
         body: JSON.stringify(values),
         signal: AbortSignal.timeout(20000),
       });

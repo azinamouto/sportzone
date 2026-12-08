@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 // Isolate these tests from deployment credentials and real booking data.
 process.env.DOTENV_CONFIG_PATH = '__deployment_test_no_env__';
+process.env.NODE_ENV = 'test';
 delete process.env.SUPABASE_URL;
 delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 delete process.env.SUPABASE_ANON_KEY;

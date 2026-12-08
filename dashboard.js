@@ -3,6 +3,7 @@
 
 import { paymentMethodLabel } from './payment-methods.js';
 import { createPaymentManager } from './dashboard-payments.js';
+import { authClient, setAuthSession } from './auth-client.js';
 
 document.addEventListener('DOMContentLoaded', () => {
   const loginView = document.getElementById('login-view');
@@ -12,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const logoutBtn = document.getElementById('logout-btn');
   const authNavItems = document.querySelectorAll('.auth-only-nav');
   const userLabel = document.getElementById('nav-user-label');
+  let accessToken = '';
 
   const tbody = document.getElementById('requests-tbody');
   const cardsContainer = document.getElementById('requests-cards');
@@ -179,12 +181,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const paymentManager = createPaymentManager(dashboardView, getAuthHeaders);
 
   function getToken() {
-    return localStorage.getItem('sz_admin_token') || '';
+    return accessToken;
   }
 
   function setToken(token) {
-    if (token) localStorage.setItem('sz_admin_token', token);
-    else localStorage.removeItem('sz_admin_token');
+    accessToken = token || '';
   }
 
   function getAuthHeaders() {
@@ -214,20 +215,27 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function checkAuth() {
-    const token = getToken();
-    if (!token) {
+    if (!authClient) {
       updateView(false);
+      loginError.textContent = 'Supabase Auth is not configured.';
+      loginError.style.display = 'block';
       return;
     }
 
     try {
+      const { data } = await authClient.auth.getSession();
+      setToken(data.session?.access_token || '');
+      if (!getToken()) { updateView(false); return; }
       const res = await fetch('/api/auth/me', { headers: getAuthHeaders() });
       const json = await res.json();
-      if (json.success && json.authenticated) {
+      if (json.success && json.authenticated && json.user?.is_admin && json.user?.aal === 'aal2') {
         updateView(true, json.user);
         loadStats();
         loadRequests();
+      } else if (json.success && json.authenticated && json.user?.is_admin) {
+        location.replace('/account?mode=admin-mfa');
       } else {
+        await authClient.auth.signOut();
         setToken('');
         updateView(false);
       }
@@ -248,6 +256,7 @@ document.addEventListener('DOMContentLoaded', () => {
     submitBtn.textContent = 'Verifying credentials...';
 
     try {
+      if (!authClient) throw new Error('Supabase Auth is not configured.');
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -255,18 +264,29 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       const json = await res.json();
 
-      if (res.ok && json.success && json.token) {
-        setToken(json.token);
-        updateView(true, json.user);
+      if (res.ok && json.success && json.session) {
+        await setAuthSession(json.session);
+        setToken(json.session.access_token);
+        const meResponse = await fetch('/api/auth/me', { headers: getAuthHeaders() });
+        const me = await meResponse.json();
+        if (!me.success || !me.user?.is_admin) {
+          await authClient.auth.signOut();
+          throw new Error('Email or password is incorrect.');
+        }
+        if (me.user.aal !== 'aal2') {
+          location.replace('/account?mode=admin-mfa');
+          return;
+        }
+        updateView(true, me.user);
         await Promise.all([loadStats(), loadRequests()]);
       } else {
-        loginError.textContent = json.message || (res.status === 401
-          ? 'Invalid email or password.'
+        loginError.textContent = json.message || (res.status === 401 || res.status === 429
+          ? 'Email or password is incorrect.'
           : 'Authentication service unavailable. Please try again later.');
         loginError.style.display = 'block';
       }
-    } catch {
-      loginError.textContent = 'Network error connecting to auth service.';
+    } catch (error) {
+      loginError.textContent = error.message || 'Network error connecting to auth service.';
       loginError.style.display = 'block';
     } finally {
       submitBtn.disabled = false;
@@ -280,10 +300,13 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         await fetch('/api/auth/logout', { method: 'POST', headers: getAuthHeaders() });
       } catch { /* Ignore */ }
+      await authClient?.auth.signOut();
       setToken('');
       updateView(false);
     });
   }
+
+  authClient?.auth.onAuthStateChange((_event, session) => setToken(session?.access_token || ''));
 
   // Status Tab Clicks
   statusTabs.forEach(tab => {
