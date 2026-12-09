@@ -51,6 +51,7 @@ export function createReceiptTracker() {
   function render() {
     const receipt = receipts.find(item => item.id === activeId);
     panel.hidden = !receipt;
+    panel.setAttribute('aria-busy', String(checking));
     if (cancel) {
       cancel.hidden = !receipt || !['pending', 'confirmed'].includes(receipt.status);
       cancel.textContent = receipt?.sport === 'General Inquiry' ? 'Cancel inquiry' : 'Cancel booking';
@@ -82,7 +83,7 @@ export function createReceiptTracker() {
     if (!receipt) return;
     const checkout = document.getElementById('receipt-checkout');
     if (checkout) {
-      checkout.hidden = false;
+      checkout.hidden = receipt.status !== 'confirmed';
       checkout.href = `/checkout.html#receipt=${encodeURIComponent(receipt.id)}.${receipt.token}`;
     }
     const signature = JSON.stringify([receipt, errors.get(receipt.id)]);
@@ -121,6 +122,7 @@ export function createReceiptTracker() {
     checking = true;
     refresh.disabled = true;
     refresh.textContent = 'Checking…';
+    render();
     const activeAtStart = activeId;
     const results = await Promise.all(receipts.map(async receipt => {
       const paymentRevision = paymentRevisions.get(receipt.id) || 0;

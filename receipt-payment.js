@@ -12,7 +12,7 @@ export function createPaymentChooser(onSaved) {
   function render() {
     form.hidden = !receipt?.status;
     if (form.hidden) return;
-    const closed = ['completed', 'rejected'].includes(receipt.status);
+    const closed = ['completed', 'rejected', 'cancelled'].includes(receipt.status);
     fieldset.disabled = saving || closed;
     button.textContent = saving ? 'Saving...' : 'Save payment method';
     const selected = drafts.get(receipt.id) ?? receipt.payment_method;

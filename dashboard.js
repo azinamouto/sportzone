@@ -241,19 +241,23 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } catch {
       updateView(false);
+      loginError.textContent = 'Could not verify your session. Check your connection and try again.';
+      loginError.style.display = 'block';
     }
   }
 
   // Login handler
   loginForm.addEventListener('submit', async event => {
     event.preventDefault();
+    if (!loginForm.reportValidity()) return;
     loginError.style.display = 'none';
+    loginError.textContent = '';
     const email = document.getElementById('login-email').value.trim();
     const password = document.getElementById('login-password').value;
     const submitBtn = document.getElementById('login-submit-btn');
 
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Verifying credentials...';
+    submitBtn.textContent = 'Signing in…';
 
     try {
       if (!authClient) throw new Error('Supabase Auth is not configured.');
@@ -261,6 +265,8 @@ document.addEventListener('DOMContentLoaded', () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
       });
       const json = await res.json();
 
@@ -286,7 +292,9 @@ document.addEventListener('DOMContentLoaded', () => {
         loginError.style.display = 'block';
       }
     } catch (error) {
-      loginError.textContent = error.message || 'Network error connecting to auth service.';
+      loginError.textContent = error.name === 'TimeoutError'
+        ? 'Sign-in timed out. Check your connection and try again.'
+        : error.message || 'Could not connect to sign-in. Try again.';
       loginError.style.display = 'block';
     } finally {
       submitBtn.disabled = false;
