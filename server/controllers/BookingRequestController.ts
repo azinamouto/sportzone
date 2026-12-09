@@ -264,10 +264,16 @@ export class BookingRequestController {
         data: request,
       });
     } catch (error: any) {
-      console.error('[BookingRequestController.show] error:', error);
-      return res.status(500).json({
+      // Do not log database error messages: PostgREST can include query details.
+      console.error('[BookingRequestController.show] lookup failed.', {
+        code: typeof error?.code === 'string' ? error.code : 'unknown',
+      });
+      if (error?.code === '42501' || error?.status === 401 || error?.status === 403) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to view this booking.' });
+      }
+      return res.status(503).json({
         success: false,
-        message: 'Error fetching booking request',
+        message: 'Booking storage is temporarily unavailable. Please try again.',
       });
     }
   }

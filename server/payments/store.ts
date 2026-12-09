@@ -15,6 +15,11 @@ export class PaymentStore {
   async result(query: any): Promise<any> {
     const { data, error } = await query;
     if (error) {
+      // Supabase errors can contain SQL fragments or provider details. Keep
+      // diagnostics useful while logging only stable, non-sensitive metadata.
+      console.error('[Payments] Supabase operation failed.', {
+        code: typeof error.code === 'string' ? error.code : 'unknown',
+      });
       const reasons: Record<string, string> = {
         booking_unconfirmed: 'The venue must confirm your booking before payment.',
         invalid_price: 'This inquiry needs a price from the venue before payment.',

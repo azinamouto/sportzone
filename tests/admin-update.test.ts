@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import type { BookingRequest } from '../server/types/booking.ts';
+import { SqlTestStore } from './helpers/payment-fixtures.ts';
 
 process.env.DOTENV_CONFIG_PATH = '__admin_update_test_no_env__';
 process.env.NODE_ENV = 'test';
@@ -84,13 +85,40 @@ test('admin updates save status, matching court and notes; errors preserve recor
     updateError = { code: 'P0001', message: 'Court is already reserved for this time.' };
     const conflict = await update(record.id, { status: 'confirmed' });
     assert.equal(conflict.status, 409);
-    assert.deepEqual((await conflict.json()).next_available, { date: '2099-01-01', time: '19:00', duration: 1 });
+    const conflictBody = await conflict.json();
+    assert.match(conflictBody.message, /already reserved/i);
+    assert.deepEqual(conflictBody.next_available, { date: '2099-01-01', time: '19:00', duration: 1 });
+    assert.equal(record.status, 'cancelled', 'A rejected conflicting update leaves the booking unchanged');
     updateError = { code: '42703', message: 'column decline_reason does not exist' };
     const schemaError = await update(record.id, { status: 'rejected' });
     assert.equal(schemaError.status, 503);
     assert.match((await schemaError.json()).message, /latest SportZone migration/i);
+    assert.equal(record.status, 'cancelled', 'A schema-rejected update leaves the booking unchanged');
   } finally {
     Object.assign(Model, originals);
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
+});
+
+test('Postgres schedule trigger rejects overlapping admin approval without changing the test booking', { timeout: 30000 }, async () => {
+  const store = new SqlTestStore();
+  await store.init();
+  try {
+    const existing = await store.seed('SZ-ADMIN-EXISTING', 'confirmed');
+    await store.pg.query(`insert into booking_requests(id,name,phone,sport,date,time,duration,status)
+      values('SZ-ADMIN-PENDING','Test Customer','09171234567','Basketball',$1,'18:00',1,'pending')`, [existing.date]);
+
+    let databaseError: any;
+    try {
+      await store.pg.query("update booking_requests set status='confirmed', court_assigned='Main Basketball Court' where id='SZ-ADMIN-PENDING'");
+    } catch (error) { databaseError = error; }
+    assert.match(databaseError?.message || '', /Court is already reserved/i);
+    assert.equal((await store.booking('SZ-ADMIN-PENDING')).status, 'pending', 'The rejected database update is atomic');
+
+    await store.pg.query("update booking_requests set status='confirmed', court_assigned='Main Basketball Court', time='20:00' where id='SZ-ADMIN-PENDING'");
+    const refreshed = await store.booking('SZ-ADMIN-PENDING');
+    assert.equal(refreshed.status, 'confirmed');
+    assert.equal(refreshed.court_assigned, 'Main Basketball Court');
+    assert.equal(refreshed.time, '20:00');
+  } finally { await store.pg.close(); }
 });
