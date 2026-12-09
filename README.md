@@ -40,15 +40,14 @@ the static build; use `npm run dev` for the full app.
 2. Import this repository into Vercel with the repository root as the Root Directory.
    `vercel.json` selects Vite, `npm run build`, and the `dist` output directory.
 3. Add these environment variables for each Vercel environment you will deploy:
-   - `SUPABASE_URL` and `SUPABASE_ANON_KEY`: Supabase URL and public anon key for server-side Auth calls.
-   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`: the same public project URL/key for the browser Auth client.
-   - `SUPABASE_SERVICE_ROLE_KEY`: the server-only Supabase service role key.
-   - `APP_URL`: the exact production origin used in Auth verification and reset links.
-   - `ADMIN_EMAIL` or comma-separated `ADMIN_EMAILS`: verified Supabase Auth users allowed into the admin dashboard.
-4. In Supabase Auth, enable email confirmations, allow `APP_URL/account` as a redirect,
-   and enable TOTP factors. Create and verify each admin account at `/account`; the
-   account page enrolls its authenticator before the dashboard opens.
-5. Deploy, then test sign-up, verification, password reset, and two-account inquiry
+   - `SUPABASE_URL` and `VITE_SUPABASE_URL`: the project root URL, such as `https://your-project.supabase.co`. Do not append `/rest/v1`.
+   - `SUPABASE_ANON_KEY` and `VITE_SUPABASE_ANON_KEY`: the project's anon or publishable key.
+   - `SUPABASE_SERVICE_ROLE_KEY`: the server-only service role key. Never prefix it with `VITE_`.
+   - `APP_URL`: the deployed site origin, such as `https://your-site.vercel.app`, with no path or trailing slash.
+   - `ADMIN_EMAIL` or comma-separated `ADMIN_EMAILS`: the email addresses of verified Supabase Auth users allowed into the admin dashboard.
+4. In Supabase Auth, create and confirm each admin account using the email and password they will enter on the site. Add the same email to `ADMIN_EMAIL` or `ADMIN_EMAILS`. Enable TOTP factors, then sign in at `/account` to enroll an authenticator. Local `ADMIN_PASSWORD` or `ADMIN_USERS` values do not create Supabase Auth accounts and are not used for production sign-in.
+5. In Supabase Auth URL Configuration, allow `APP_URL/account` as a redirect and set the site URL to `APP_URL`.
+6. Deploy, then test sign-up, verification, password reset, and two-account inquiry
    privacy. Existing JSON demo bookings are not automatically imported into Supabase.
 
 The homepage and dashboard are built as static pages; `/api/*` runs through the

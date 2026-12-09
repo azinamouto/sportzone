@@ -4,12 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { BookingRequest, CreateBookingDTO, UpdateBookingDTO } from '../types/booking.ts';
+import { normalizeSupabaseUrl } from '../../supabase-url.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '../../data');
 const DATA_FILE = path.join(DATA_DIR, 'booking_requests.json');
 
-const supabaseUrl = process.env.SUPABASE_URL || '';
+const supabaseUrl = normalizeSupabaseUrl(process.env.SUPABASE_URL);
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || '';
 

@@ -1,14 +1,16 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { PaymentError, type CheckoutMethod, type Payment } from './types.ts';
 import type { BookingRequest } from '../types/booking.ts';
+import { normalizeSupabaseUrl } from '../../supabase-url.js';
 
 export class PaymentStore {
   private client?: SupabaseClient;
   db() {
-    if (process.env.PAYMENTS_ENABLED !== 'true' || !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const supabaseUrl = normalizeSupabaseUrl(process.env.SUPABASE_URL);
+    if (process.env.PAYMENTS_ENABLED !== 'true' || !supabaseUrl || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
       throw new PaymentError(503, 'Checkout is not available yet. Please contact the venue.');
     }
-    return this.client ||= createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+    return this.client ||= createClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
   }
